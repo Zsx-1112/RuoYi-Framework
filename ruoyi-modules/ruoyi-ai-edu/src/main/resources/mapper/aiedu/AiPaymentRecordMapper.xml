@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiPaymentRecordMapper">
+    <resultMap id="AiPaymentRecordResult" type="com.ruoyi.aiedu.domain.AiPaymentRecord">
+        <id property="paymentId" column="payment_id"/>
+        <result property="orderId" column="order_id"/>
+        <result property="orderNo" column="order_no"/>
+        <result property="userId" column="user_id"/>
+        <result property="channelCode" column="channel_code"/>
+        <result property="tradeNo" column="trade_no"/>
+        <result property="payAmount" column="pay_amount"/>
+        <result property="payStatus" column="pay_status"/>
+        <result property="callbackJson" column="callback_json"/>
+        <result property="paidTime" column="paid_time"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <insert id="insertAiPaymentRecord" useGeneratedKeys="true" keyProperty="paymentId">
+        insert into ai_edu_payment_record (order_id, order_no, user_id, channel_code, trade_no, pay_amount, pay_status,
+                                           callback_json, paid_time, create_by, create_time, update_by, update_time)
+        values (#{orderId}, #{orderNo}, #{userId}, #{channelCode}, #{tradeNo}, #{payAmount}, #{payStatus},
+                #{callbackJson}, #{paidTime}, #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
+    </insert>
+
+    <select id="selectByOrderId" resultMap="AiPaymentRecordResult">
+        select payment_id,
+               order_id,
+               order_no,
+               user_id,
+               channel_code,
+               trade_no,
+               pay_amount,
+               pay_status,
+               callback_json,
+               paid_time,
+               create_by,
+               create_time,
+               update_by,
+               update_time
+        from ai_edu_payment_record
+        where order_id = #{orderId}
+        order by paid_time desc
+    </select>
+</mapper>

@@ -1,0 +1,9 @@
+# »ù´¡¾µÏñ
+FROM  amazoncorretto:17.0.12
+MAINTAINER ruoyi
+
+VOLUME /home/ruoyi
+RUN mkdir -p /home/ruoyi
+WORKDIR /home/ruoyi
+COPY ./jar/ruoyi-modules-workflow.jar /home/ruoyi/ruoyi-modules-workflow.jar
+ENTRYPOINT ["java","-jar","ruoyi-modules-workflow.jar"]

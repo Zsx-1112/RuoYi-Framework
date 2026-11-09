@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiTemplateMapper">
+    <resultMap id="AiTemplateResult" type="com.ruoyi.aiedu.domain.AiTemplate">
+        <id property="templateId" column="template_id"/>
+        <result property="userId" column="user_id"/>
+        <result property="moduleType" column="module_type"/>
+        <result property="name" column="name"/>
+        <result property="payloadJson" column="payload_json"/>
+        <result property="lastUsedTime" column="last_used_time"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <insert id="insertAiTemplate" useGeneratedKeys="true" keyProperty="templateId">
+        insert into ai_edu_template (user_id, module_type, name, payload_json, last_used_time, create_by, create_time,
+                                     update_by, update_time)
+        values (#{userId}, #{moduleType}, #{name}, #{payloadJson}, #{lastUsedTime}, #{createBy}, #{createTime},
+                #{updateBy}, #{updateTime})
+    </insert>
+
+    <update id="updateAiTemplate">
+        update ai_edu_template
+        set module_type  = #{moduleType},
+            name         = #{name},
+            payload_json = #{payloadJson},
+            update_by    = #{updateBy},
+            update_time  = #{updateTime}
+        where template_id = #{templateId}
+          and user_id = #{userId}
+    </update>
+
+    <update id="updateLastUsedTime">
+        update ai_edu_template
+        set last_used_time = #{lastUsedTime},
+            update_by      = #{updateBy},
+            update_time    = #{updateTime}
+        where template_id = #{templateId}
+          and user_id = #{userId}
+    </update>
+
+    <select id="selectAiTemplateByIdAndUser" resultMap="AiTemplateResult">
+        select template_id,
+               user_id,
+               module_type,
+               name,
+               payload_json,
+               last_used_time,
+               create_by,
+               create_time,
+               update_by,
+               update_time
+        from ai_edu_template
+        where template_id = #{templateId}
+          and user_id = #{userId}
+    </select>
+
+    <select id="selectAiTemplateListByUser" resultMap="AiTemplateResult">
+        select template_id,
+        user_id,
+        module_type,
+        name,
+        payload_json,
+        last_used_time,
+        create_by,
+        create_time,
+        update_by,
+        update_time
+        from ai_edu_template
+        where user_id = #{userId}
+        <if test="moduleType != null and moduleType != ''">
+            and module_type = #{moduleType}
+        </if>
+        order by ifnull(last_used_time, create_time) desc, update_time desc, template_id desc
+        limit #{offset}, #{pageSize}
+    </select>
+
+    <select id="countAiTemplateByUser" resultType="java.lang.Long">
+        select count(1)
+        from ai_edu_template
+        where user_id = #{userId}
+        <if test="moduleType != null and moduleType != ''">
+            and module_type = #{moduleType}
+        </if>
+    </select>
+
+    <select id="selectLatestByUserAndModule" resultMap="AiTemplateResult">
+        select template_id,
+               user_id,
+               module_type,
+               name,
+               payload_json,
+               last_used_time,
+               create_by,
+               create_time,
+               update_by,
+               update_time
+        from ai_edu_template
+        where user_id = #{userId}
+          and module_type = #{moduleType}
+        order by ifnull(last_used_time, create_time) desc, update_time desc, template_id desc limit 1
+    </select>
+
+    <select id="selectRecentByUser" resultMap="AiTemplateResult">
+        select template_id,
+        user_id,
+        module_type,
+        name,
+        payload_json,
+        last_used_time,
+        create_by,
+        create_time,
+        update_by,
+        update_time
+        from ai_edu_template
+        where user_id = #{userId}
+        <if test="moduleType != null and moduleType != ''">
+            and module_type = #{moduleType}
+        </if>
+        order by ifnull(last_used_time, create_time) desc, update_time desc, template_id desc
+        limit #{limit}
+    </select>
+</mapper>

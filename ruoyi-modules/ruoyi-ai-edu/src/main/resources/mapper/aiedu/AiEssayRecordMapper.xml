@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiEssayRecordMapper">
+    <resultMap id="AiEssayRecordResult" type="com.ruoyi.aiedu.domain.AiEssayRecord">
+        <id property="recordId" column="record_id"/>
+        <result property="userId" column="user_id"/>
+        <result property="studentName" column="student_name"/>
+        <result property="grade" column="grade"/>
+        <result property="essayType" column="essay_type"/>
+        <result property="essayText" column="essay_text"/>
+        <result property="totalScore" column="total_score"/>
+        <result property="resultJson" column="result_json"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+    </resultMap>
+
+    <insert id="insertAiEssayRecord" useGeneratedKeys="true" keyProperty="recordId">
+        insert into ai_edu_essay_record (user_id, student_name, grade, essay_type, essay_text, total_score,
+                                         result_json, create_by, create_time)
+        values (#{userId}, #{studentName}, #{grade}, #{essayType}, #{essayText}, #{totalScore},
+                #{resultJson}, #{createBy}, #{createTime})
+    </insert>
+
+    <select id="selectAiEssayRecordByIdAndUser" resultMap="AiEssayRecordResult">
+        select record_id,
+               user_id,
+               student_name,
+               grade,
+               essay_type,
+               essay_text,
+               total_score,
+               result_json,
+               create_by,
+               create_time
+        from ai_edu_essay_record
+        where record_id = #{recordId}
+          and user_id = #{userId}
+    </select>
+
+    <!-- 表中只有 create_by / create_time，不存在 update_by / update_time 列，
+         仅更新 result_json，避免 Unknown column 导致 BadSqlGrammarException -->
+    <update id="updateAiEssayRecordResult">
+        update ai_edu_essay_record
+        set result_json = #{resultJson}
+        where record_id = #{recordId}
+          and user_id = #{userId}
+    </update>
+
+    <select id="countCurrentMonth" resultType="int">
+        select count(1)
+        from ai_edu_essay_record
+        where user_id = #{userId}
+          and create_time <![CDATA[ >= ]]> #{beginTime}
+          and create_time <![CDATA[ <= ]]> #{endTime}
+    </select>
+
+    <select id="selectHistoryPageByUserId" resultMap="AiEssayRecordResult">
+        select record_id,
+               user_id,
+               student_name,
+               grade,
+               essay_type,
+               essay_text,
+               total_score,
+               result_json,
+               create_by,
+               create_time
+        from ai_edu_essay_record
+        where user_id = #{userId}
+        order by create_time desc, record_id desc
+            limit #{offset}, #{pageSize}
+    </select>
+
+    <select id="countHistoryByUserId" resultType="java.lang.Long">
+        select count(1)
+        from ai_edu_essay_record
+        where user_id = #{userId}
+    </select>
+</mapper>

@@ -1,0 +1,24 @@
+# ============================================================
+# Nacos 配置示例（Data ID: ruoyi-ai-edu-dev.yml）
+# 将以下内容复制到 Nacos 配置中心后按环境修改变量值
+# ============================================================
+aiedu:
+  ai:
+    enabled: true
+    baseUrl: https://api.openai.com/v1
+    apiKey: sk-your-real-key-here
+    model: gpt-4o-mini
+    apiMode: chat
+  pay:
+    mock-enabled: false
+    channel-secret:
+      wx: your-wechat-secret
+      alipay: your-alipay-secret
+    callback-ip-whitelist:
+      # 支持单 IP 与 IPv4 网段两种写法，两者可同时配置；不支持 hostname 与 IPv6 网段
+      - 127.0.0.1
+      - 10.0.0.0/8
+  frontend:
+    site-url: https://edu.example.com
+  sentinel:
+    enabled: true

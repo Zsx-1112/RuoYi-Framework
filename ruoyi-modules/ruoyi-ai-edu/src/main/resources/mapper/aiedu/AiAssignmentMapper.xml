@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiAssignmentMapper">
+    <resultMap id="AiAssignmentResult" type="com.ruoyi.aiedu.domain.AiAssignment">
+        <id property="assignmentId" column="assignment_id"/>
+        <result property="classId" column="class_id"/>
+        <result property="teacherUserId" column="teacher_user_id"/>
+        <result property="sourceType" column="source_type"/>
+        <result property="sourceId" column="source_id"/>
+        <result property="title" column="title"/>
+        <result property="description" column="description"/>
+        <result property="deadline" column="deadline"/>
+        <result property="status" column="status"/>
+        <result property="publishTime" column="publish_time"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <sql id="selectAiAssignmentVo">
+        select assignment_id,
+               class_id,
+               teacher_user_id,
+               source_type,
+               source_id,
+               title,
+               description,
+               deadline,
+               status,
+               publish_time,
+               create_by,
+               create_time,
+               update_by,
+               update_time
+        from ai_edu_class_assignment
+    </sql>
+
+    <select id="selectByAssignmentId" resultMap="AiAssignmentResult">
+        <include refid="selectAiAssignmentVo"/>
+        where assignment_id = #{assignmentId}
+    </select>
+
+    <select id="selectByClassId" resultMap="AiAssignmentResult">
+        <include refid="selectAiAssignmentVo"/>
+        where class_id = #{classId}
+        order by publish_time desc
+    </select>
+
+    <!-- 批量查询多个班级的作业 -->
+    <select id="selectByClassIds" resultMap="AiAssignmentResult">
+        <include refid="selectAiAssignmentVo"/>
+        where class_id in
+        <foreach collection="classIds" item="cid" open="(" separator="," close=")">
+            #{cid}
+        </foreach>
+        order by publish_time desc
+    </select>
+
+    <select id="selectByTeacherUserId" resultMap="AiAssignmentResult">
+        <include refid="selectAiAssignmentVo"/>
+        where teacher_user_id = #{teacherUserId}
+        order by publish_time desc
+    </select>
+
+    <select id="selectActiveByStudentUserId" resultMap="AiAssignmentResult">
+        select a.assignment_id,
+               a.class_id,
+               a.teacher_user_id,
+               a.source_type,
+               a.source_id,
+               a.title,
+               a.description,
+               a.deadline,
+               a.status,
+               a.publish_time,
+               a.create_by,
+               a.create_time,
+               a.update_by,
+               a.update_time
+        from ai_edu_class_assignment a
+                 inner join ai_edu_class_member m
+                            on m.class_id = a.class_id
+                                and m.student_user_id = #{studentUserId}
+                                and m.status = 1
+        where a.status = 1
+        order by a.deadline asc, a.publish_time desc
+    </select>
+
+    <!-- 学生全量作业（不限 status，方便前端聚合 待办/已提交/已批改/已过期） -->
+    <select id="selectAllByStudentUserId" resultMap="AiAssignmentResult">
+        select a.assignment_id,
+               a.class_id,
+               a.teacher_user_id,
+               a.source_type,
+               a.source_id,
+               a.title,
+               a.description,
+               a.deadline,
+               a.status,
+               a.publish_time,
+               a.create_by,
+               a.create_time,
+               a.update_by,
+               a.update_time
+        from ai_edu_class_assignment a
+                 inner join ai_edu_class_member m
+                            on m.class_id = a.class_id
+                                and m.student_user_id = #{studentUserId}
+                                and m.status = 1
+        order by a.publish_time desc
+    </select>
+
+    <insert id="insertAiAssignment" useGeneratedKeys="true" keyProperty="assignmentId">
+        insert into ai_edu_class_assignment (class_id, teacher_user_id, source_type, source_id, title, description,
+                                             deadline, status, publish_time, create_by, create_time, update_by,
+                                             update_time)
+        values (#{classId}, #{teacherUserId}, #{sourceType}, #{sourceId}, #{title}, #{description},
+                #{deadline}, #{status}, #{publishTime}, #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
+    </insert>
+
+    <update id="updateStatus">
+        update ai_edu_class_assignment
+        set status      = #{status},
+            update_by   = #{updateBy},
+            update_time = #{updateTime}
+        where assignment_id = #{assignmentId}
+    </update>
+
+    <update id="updateAssignment">
+        update ai_edu_class_assignment
+        set title       = #{title},
+            description = #{description},
+            deadline    = #{deadline},
+            update_by   = #{updateBy},
+            update_time = #{updateTime}
+        where assignment_id = #{assignmentId}
+    </update>
+
+    <select id="countByClassId" resultType="int">
+        select count(1)
+        from ai_edu_class_assignment
+        where class_id = #{classId}
+    </select>
+
+    <!-- 批量统计多个班级的作业数（供列表页一次取回，避免逐班查询） -->
+    <select id="countByClassIds" resultType="java.util.HashMap">
+        select class_id as classId,
+        count(1) as assignmentCount
+        from ai_edu_class_assignment
+        where class_id in
+        <foreach collection="classIds" item="cid" open="(" separator="," close=")">
+            #{cid}
+        </foreach>
+        group by class_id
+    </select>
+</mapper>

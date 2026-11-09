@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:flowable="http://flowable.org/bpmn"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             targetNamespace="http://ruoyi.workflow">
+    <process id="expense_gateway" name="Expense Gateway" isExecutable="true">
+        <startEvent id="start"/>
+        <sequenceFlow id="flow_start_apply" sourceRef="start" targetRef="apply"/>
+        <userTask id="apply" name="Submit Application" flowable:assignee="${assigneeUserId}"/>
+        <sequenceFlow id="flow_apply_gateway" sourceRef="apply" targetRef="amountGateway"/>
+        <exclusiveGateway id="amountGateway" default="flow_gateway_manager"/>
+        <sequenceFlow id="flow_gateway_manager" sourceRef="amountGateway" targetRef="manager_approve"/>
+        <sequenceFlow id="flow_gateway_director" sourceRef="amountGateway" targetRef="director_approve">
+            <conditionExpression xsi:type="tFormalExpression"><![CDATA[${amount > 1000}]]></conditionExpression>
+        </sequenceFlow>
+        <userTask id="manager_approve" name="Manager Approval" flowable:assignee="${managerUserId}"/>
+        <sequenceFlow id="flow_manager_end" sourceRef="manager_approve" targetRef="end"/>
+        <userTask id="director_approve" name="Director Approval" flowable:assignee="${directorUserId}"/>
+        <sequenceFlow id="flow_director_end" sourceRef="director_approve" targetRef="end"/>
+        <endEvent id="end"/>
+    </process>
+</definitions>

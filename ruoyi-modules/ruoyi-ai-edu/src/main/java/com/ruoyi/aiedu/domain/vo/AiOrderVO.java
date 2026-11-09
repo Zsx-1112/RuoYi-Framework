@@ -1,0 +1,102 @@
+package com.ruoyi.aiedu.domain.vo;
+
+import java.math.BigDecimal;
+import java.util.Date;
+
+/**
+ * AI 订单视图对象。
+ *
+ * @author ruoyi
+ */
+public class AiOrderVO {
+    private String orderNo;
+    private String planCode;
+    private String planName;
+    private BigDecimal amount;
+    private String orderStatus;
+    private String payStatus;
+    private String sourceScene;
+    private String returnPath;
+    private Date paidTime;
+    private Date effectiveEndTime;
+
+    public String getOrderNo() {
+        return orderNo;
+    }
+
+    public void setOrderNo(String orderNo) {
+        this.orderNo = orderNo;
+    }
+
+    public String getPlanCode() {
+        return planCode;
+    }
+
+    public void setPlanCode(String planCode) {
+        this.planCode = planCode;
+    }
+
+    public String getPlanName() {
+        return planName;
+    }
+
+    public void setPlanName(String planName) {
+        this.planName = planName;
+    }
+
+    public BigDecimal getAmount() {
+        return amount;
+    }
+
+    public void setAmount(BigDecimal amount) {
+        this.amount = amount;
+    }
+
+    public String getOrderStatus() {
+        return orderStatus;
+    }
+
+    public void setOrderStatus(String orderStatus) {
+        this.orderStatus = orderStatus;
+    }
+
+    public String getPayStatus() {
+        return payStatus;
+    }
+
+    public void setPayStatus(String payStatus) {
+        this.payStatus = payStatus;
+    }
+
+    public String getSourceScene() {
+        return sourceScene;
+    }
+
+    public void setSourceScene(String sourceScene) {
+        this.sourceScene = sourceScene;
+    }
+
+    public String getReturnPath() {
+        return returnPath;
+    }
+
+    public void setReturnPath(String returnPath) {
+        this.returnPath = returnPath;
+    }
+
+    public Date getPaidTime() {
+        return paidTime;
+    }
+
+    public void setPaidTime(Date paidTime) {
+        this.paidTime = paidTime;
+    }
+
+    public Date getEffectiveEndTime() {
+        return effectiveEndTime;
+    }
+
+    public void setEffectiveEndTime(Date effectiveEndTime) {
+        this.effectiveEndTime = effectiveEndTime;
+    }
+}

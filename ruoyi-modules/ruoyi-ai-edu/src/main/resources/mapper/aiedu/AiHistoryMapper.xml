@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiHistoryMapper">
+    <!-- 三表总数单SQL统计（替代逐表 countHistoryByUserId 三次查询） -->
+    <select id="countMixed" resultType="java.lang.Long">
+        select (select count(1) from ai_edu_lesson_record where user_id = #{userId})
+                   + (select count(1) from ai_edu_question_record where user_id = #{userId})
+                   + (select count(1) from ai_edu_essay_record where user_id = #{userId}) as total
+    </select>
+
+    <!-- 三表 union all 通用投影：lesson/question/essay 列语义见 AiHistoryRowDTO -->
+    <sql id="mixedUnion">
+        select 'lesson'     as bizType,
+               record_id    as recordId,
+               grade        as grade,
+               subject      as subject,
+               lesson_title as mainTitle,
+               style        as subText,
+               duration     as metricValue,
+               create_time  as createTime
+        from ai_edu_lesson_record
+        where user_id = #{userId}
+        union all
+        select 'question'     as bizType,
+               record_id      as recordId,
+               grade          as grade,
+               subject        as subject,
+               title          as mainTitle,
+               null           as subText,
+               question_count as metricValue,
+               create_time    as createTime
+        from ai_edu_question_record
+        where user_id = #{userId}
+        union all
+        select 'essay'      as bizType,
+               record_id    as recordId,
+               grade        as grade,
+               null         as subject,
+               essay_type   as mainTitle,
+               student_name as subText,
+               total_score  as metricValue,
+               create_time  as createTime
+        from ai_edu_essay_record
+        where user_id = #{userId}
+    </sql>
+
+    <!-- 三表 union all 混合分页：单SQL完成排序分页，total 由 countMixed 提供 -->
+    <select id="selectMixedPage" resultType="com.ruoyi.aiedu.domain.dto.AiHistoryRowDTO">
+        <include refid="mixedUnion"/>
+        order by createTime desc, recordId desc
+        limit #{offset}, #{pageSize}
+    </select>
+
+    <!-- 三表 union all 最新N条：单SQL替代三表各取N条后内存合并排序 -->
+    <select id="selectRecentMixed" resultType="com.ruoyi.aiedu.domain.dto.AiHistoryRowDTO">
+        <include refid="mixedUnion"/>
+        order by createTime desc, recordId desc
+        limit #{limit}
+    </select>
+
+    <!-- 本月三类用量单SQL统计（替代三次 countCurrentMonth） -->
+    <select id="countMonthlyUsage" resultType="com.ruoyi.aiedu.domain.dto.AiMonthlyUsageDTO">
+        select (select count(1)
+                from ai_edu_question_record
+                where user_id = #{userId}
+                  and create_time <![CDATA[ >= ]]> #{beginTime}
+                  and create_time <![CDATA[ <= ]]> #{endTime}) as questionCount,
+               (select count(1)
+                from ai_edu_lesson_record
+                where user_id = #{userId}
+                  and create_time <![CDATA[ >= ]]> #{beginTime}
+                  and create_time <![CDATA[ <= ]]> #{endTime}) as lessonCount,
+               (select count(1)
+                from ai_edu_essay_record
+                where user_id = #{userId}
+                  and create_time <![CDATA[ >= ]]> #{beginTime}
+                  and create_time <![CDATA[ <= ]]> #{endTime}) as essayCount
+    </select>
+</mapper>

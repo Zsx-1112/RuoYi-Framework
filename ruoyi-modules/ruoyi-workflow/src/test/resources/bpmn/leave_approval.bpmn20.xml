@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:flowable="http://flowable.org/bpmn"
+             targetNamespace="http://ruoyi.workflow">
+    <process id="leave_approval" name="Leave Approval" isExecutable="true">
+        <startEvent id="start"/>
+        <sequenceFlow sourceRef="start" targetRef="apply"/>
+        <userTask id="apply" name="Submit Leave" flowable:assignee="${assigneeUserId}"/>
+        <sequenceFlow sourceRef="apply" targetRef="manager"/>
+        <userTask id="manager" name="Manager Approval" flowable:assignee="${managerUserId}"/>
+        <sequenceFlow sourceRef="manager" targetRef="end"/>
+        <endEvent id="end"/>
+    </process>
+</definitions>

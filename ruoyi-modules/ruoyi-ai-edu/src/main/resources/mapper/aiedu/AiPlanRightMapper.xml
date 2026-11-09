@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiPlanRightMapper">
+    <resultMap id="AiPlanRightResult" type="com.ruoyi.aiedu.domain.AiPlanRight">
+        <id property="rightId" column="right_id"/>
+        <result property="planId" column="plan_id"/>
+        <result property="rightCode" column="right_code"/>
+        <result property="rightValue" column="right_value"/>
+        <result property="rightType" column="right_type"/>
+        <result property="displayName" column="display_name"/>
+        <result property="displayGroup" column="display_group"/>
+        <result property="displayOrder" column="display_order"/>
+    </resultMap>
+
+    <sql id="selectAiPlanRightVo">
+        select right_id,
+               plan_id,
+               right_code,
+               right_value,
+               right_type,
+               display_name,
+               display_group,
+               display_order
+        from ai_edu_plan_right
+    </sql>
+
+    <select id="selectByPlanId" resultMap="AiPlanRightResult">
+        <include refid="selectAiPlanRightVo"/>
+        where plan_id = #{planId}
+        order by display_group asc, display_order asc, right_id asc
+    </select>
+
+    <!-- 批量查询多个套餐的权益（供套餐列表一次取回，避免逐套餐查询） -->
+    <select id="selectByPlanIds" resultMap="AiPlanRightResult">
+        <include refid="selectAiPlanRightVo"/>
+        where plan_id in
+        <foreach collection="planIds" item="pid" open="(" separator="," close=")">
+            #{pid}
+        </foreach>
+        order by plan_id, display_group asc, display_order asc, right_id asc
+    </select>
+
+    <insert id="insertPlanRight" useGeneratedKeys="true" keyProperty="rightId">
+        insert into ai_edu_plan_right (plan_id, right_code, right_value, right_type, display_name, display_group,
+                                       display_order)
+        values (#{planId}, #{rightCode}, #{rightValue}, #{rightType}, #{displayName}, #{displayGroup}, #{displayOrder})
+    </insert>
+
+    <!-- 批量插入套餐权益（一次多值 INSERT） -->
+    <insert id="insertPlanRightBatch">
+        insert into ai_edu_plan_right (plan_id, right_code, right_value, right_type, display_name, display_group,
+        display_order)
+        values
+        <foreach collection="list" item="item" separator=",">
+            (#{item.planId}, #{item.rightCode}, #{item.rightValue}, #{item.rightType}, #{item.displayName},
+            #{item.displayGroup}, #{item.displayOrder})
+        </foreach>
+    </insert>
+
+    <update id="updatePlanRight">
+        update ai_edu_plan_right
+        <set>
+            <if test="rightCode != null">
+                right_code = #{rightCode},
+            </if>
+            <if test="rightValue != null">
+                right_value = #{rightValue},
+            </if>
+            <if test="rightType != null">
+                right_type = #{rightType},
+            </if>
+            <if test="displayName != null">
+                display_name = #{displayName},
+            </if>
+            <if test="displayGroup != null">
+                display_group = #{displayGroup},
+            </if>
+            <if test="displayOrder != null">
+                display_order = #{displayOrder},
+            </if>
+        </set>
+        where right_id = #{rightId}
+    </update>
+
+    <delete id="deleteByPlanId">
+        delete
+        from ai_edu_plan_right
+        where plan_id = #{planId}
+    </delete>
+</mapper>

@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiFeedbackMapper">
+    <resultMap id="AiFeedbackResult" type="com.ruoyi.aiedu.domain.AiFeedback">
+        <id property="feedbackId" column="feedback_id"/>
+        <result property="classId" column="class_id"/>
+        <result property="parentUserId" column="parent_user_id"/>
+        <result property="studentUserId" column="student_user_id"/>
+        <result property="content" column="content"/>
+        <result property="category" column="category"/>
+        <result property="status" column="status"/>
+        <result property="replyContent" column="reply_content"/>
+        <result property="repliedAt" column="replied_at"/>
+        <result property="repliedBy" column="replied_by"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <resultMap id="AiFeedbackVOResult" type="com.ruoyi.aiedu.domain.vo.AiFeedbackVO"
+               extends="AiFeedbackResult">
+        <result property="parentName" column="parent_name"/>
+        <result property="studentName" column="student_name"/>
+        <result property="className" column="class_name"/>
+    </resultMap>
+
+    <sql id="selectVo">
+        select f.feedback_id,
+               f.class_id,
+               f.parent_user_id,
+               f.student_user_id,
+               f.content,
+               f.category,
+               f.status,
+               f.reply_content,
+               f.replied_at,
+               f.replied_by,
+               f.create_by,
+               f.create_time,
+               f.update_by,
+               f.update_time,
+               p.nick_name as parent_name,
+               s.nick_name as student_name,
+               c.class_name
+        from ai_edu_feedback f
+                 left join sys_user p on f.parent_user_id = p.user_id
+                 left join sys_user s on f.student_user_id = s.user_id
+                 left join ai_edu_class c on f.class_id = c.class_id
+    </sql>
+
+    <select id="selectFeedbackById" resultMap="AiFeedbackVOResult">
+        <include refid="selectVo"/>
+        where f.feedback_id = #{feedbackId}
+    </select>
+
+    <select id="selectFeedbackList" resultMap="AiFeedbackVOResult">
+        <include refid="selectVo"/>
+        <where>
+            <if test="scopeUserId != null">
+                and (f.parent_user_id = #{scopeUserId}
+                or f.class_id in (select class_id from ai_edu_class where teacher_user_id = #{scopeUserId}))
+            </if>
+            <if test="classId != null">
+                and f.class_id = #{classId}
+            </if>
+            <if test="parentUserId != null">
+                and f.parent_user_id = #{parentUserId}
+            </if>
+            <if test="studentUserId != null">
+                and f.student_user_id = #{studentUserId}
+            </if>
+            <if test="status != null and status != ''">
+                and f.status = #{status}
+            </if>
+            <if test="category != null and category != ''">
+                and f.category = #{category}
+            </if>
+        </where>
+        order by f.create_time desc
+    </select>
+
+    <select id="selectByClassId" resultMap="AiFeedbackVOResult">
+        <include refid="selectVo"/>
+        where f.class_id = #{classId}
+        order by f.create_time desc
+    </select>
+
+    <select id="selectByParent" resultMap="AiFeedbackVOResult">
+        <include refid="selectVo"/>
+        where f.parent_user_id = #{parentUserId}
+        order by f.create_time desc
+    </select>
+
+    <select id="selectByStudent" resultMap="AiFeedbackVOResult">
+        <include refid="selectVo"/>
+        where f.student_user_id = #{studentUserId}
+        order by f.create_time desc
+    </select>
+
+    <insert id="insertFeedback" useGeneratedKeys="true" keyProperty="feedbackId">
+        insert into ai_edu_feedback (class_id, parent_user_id, student_user_id,
+                                     content, category, status,
+                                     create_by, create_time, update_by, update_time)
+        values (#{classId}, #{parentUserId}, #{studentUserId},
+                #{content}, #{category}, 'PENDING',
+                #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
+    </insert>
+
+    <update id="updateFeedback">
+        update ai_edu_feedback
+        set status        = #{status},
+            reply_content = #{replyContent},
+            replied_at    = #{repliedAt},
+            replied_by    = #{repliedBy},
+            update_by     = #{updateBy},
+            update_time   = #{updateTime}
+        where feedback_id = #{feedbackId}
+    </update>
+
+    <delete id="deleteFeedbackById">
+        delete
+        from ai_edu_feedback
+        where feedback_id = #{feedbackId}
+    </delete>
+</mapper>

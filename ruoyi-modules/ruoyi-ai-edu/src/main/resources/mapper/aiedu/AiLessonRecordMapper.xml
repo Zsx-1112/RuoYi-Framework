@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiLessonRecordMapper">
+    <resultMap id="AiLessonRecordResult" type="com.ruoyi.aiedu.domain.AiLessonRecord">
+        <id property="recordId" column="record_id"/>
+        <result property="userId" column="user_id"/>
+        <result property="grade" column="grade"/>
+        <result property="subject" column="subject"/>
+        <result property="lessonTitle" column="lesson_title"/>
+        <result property="duration" column="duration"/>
+        <result property="style" column="style"/>
+        <result property="focusText" column="focus_text"/>
+        <result property="resultJson" column="result_json"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+    </resultMap>
+
+    <insert id="insertAiLessonRecord" useGeneratedKeys="true" keyProperty="recordId">
+        insert into ai_edu_lesson_record (user_id, grade, subject, lesson_title, duration, style, focus_text,
+                                          result_json, create_by, create_time)
+        values (#{userId}, #{grade}, #{subject}, #{lessonTitle}, #{duration}, #{style}, #{focusText},
+                #{resultJson}, #{createBy}, #{createTime})
+    </insert>
+
+    <select id="selectAiLessonRecordByIdAndUser" resultMap="AiLessonRecordResult">
+        select record_id,
+               user_id,
+               grade,
+               subject,
+               lesson_title,
+               duration,
+               style,
+               focus_text,
+               result_json,
+               create_by,
+               create_time
+        from ai_edu_lesson_record
+        where record_id = #{recordId}
+          and user_id = #{userId}
+    </select>
+
+    <update id="updateAiLessonRecordResult">
+        update ai_edu_lesson_record
+        set result_json = #{resultJson},
+            update_by   = #{updateBy},
+            update_time = #{updateTime}
+        where record_id = #{recordId}
+          and user_id = #{userId}
+    </update>
+
+    <select id="countCurrentMonth" resultType="int">
+        select count(1)
+        from ai_edu_lesson_record
+        where user_id = #{userId}
+          and create_time <![CDATA[ >= ]]> #{beginTime}
+          and create_time <![CDATA[ <= ]]> #{endTime}
+    </select>
+
+    <select id="selectHistoryPageByUserId" resultMap="AiLessonRecordResult">
+        select record_id,
+               user_id,
+               grade,
+               subject,
+               lesson_title,
+               duration,
+               style,
+               focus_text,
+               result_json,
+               create_by,
+               create_time
+        from ai_edu_lesson_record
+        where user_id = #{userId}
+        order by create_time desc, record_id desc
+            limit #{offset}, #{pageSize}
+    </select>
+
+    <select id="countHistoryByUserId" resultType="java.lang.Long">
+        select count(1)
+        from ai_edu_lesson_record
+        where user_id = #{userId}
+    </select>
+</mapper>

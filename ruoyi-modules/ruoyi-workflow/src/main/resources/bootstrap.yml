@@ -1,0 +1,46 @@
+# Tomcat
+server:
+  port: 9205
+
+spring:
+  application:
+    name: ruoyi-workflow
+  profiles:
+    active: dev
+  cloud:
+    nacos:
+      discovery:
+        server-addr: localhost:8848
+      config:
+        server-addr: localhost:8848
+  config:
+    file-extension: yml
+    import:
+      - nacos:application-${spring.profiles.active}.${spring.config.file-extension}
+      - nacos:${spring.application.name}-${spring.profiles.active}.${spring.config.file-extension}
+# 生产环境必须保持 false，避免启动时自动执行 DDL；新环境建表用 Flowable 官方脚本
+flowable:
+  database-schema-update: false
+  async-executor-activate: false
+  check-process-definitions: false
+  history-level: audit
+
+# 内部接口共享密钥（所有微服务配置同一值后，@InnerAuth 接口要求请求头 X-Inner-Secret 匹配；
+# 留空表示不校验，保持原行为。生产环境建议在 nacos 统一配置）
+# security:
+#   inner:
+#     secret: change-me
+
+wf:
+  terminal-callback:
+    enabled: true
+    redis-enabled: false
+    redis-channel: wf:instance:terminal
+  # 流程定义解析缓存：Redis 不可用时自动降级查库，可通过 enabled=false 整体关闭
+  definition-cache:
+    enabled: true
+    ttl-seconds: 3600
+management:
+  health:
+    redis:
+      enabled: false

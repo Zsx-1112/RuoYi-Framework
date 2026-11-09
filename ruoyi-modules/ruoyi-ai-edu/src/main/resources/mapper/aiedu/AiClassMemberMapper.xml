@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiClassMemberMapper">
+    <resultMap id="AiClassMemberResult" type="com.ruoyi.aiedu.domain.AiClassMember">
+        <id property="id" column="id"/>
+        <result property="classId" column="class_id"/>
+        <result property="studentUserId" column="student_user_id"/>
+        <result property="joinTime" column="join_time"/>
+        <result property="status" column="status"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <resultMap id="AiClassMemberVOResult" type="com.ruoyi.aiedu.domain.vo.AiClassMemberVO"
+               extends="AiClassMemberResult">
+        <result property="studentNickname" column="student_nickname"/>
+    </resultMap>
+
+    <sql id="selectAiClassMemberVo">
+        select id,
+               class_id,
+               student_user_id,
+               join_time,
+               status,
+               create_by,
+               create_time,
+               update_by,
+               update_time
+        from ai_edu_class_member
+    </sql>
+
+    <select id="selectByClassAndStudent" resultMap="AiClassMemberResult">
+        <include refid="selectAiClassMemberVo"/>
+        where class_id = #{classId}
+        and student_user_id = #{studentUserId}
+        limit 1
+    </select>
+
+    <select id="selectActiveByClassId" resultMap="AiClassMemberResult">
+        <include refid="selectAiClassMemberVo"/>
+        where class_id = #{classId}
+        and status = 1
+        order by join_time asc
+    </select>
+
+    <select id="selectActiveByClassIdWithNickname" resultMap="AiClassMemberVOResult">
+        select m.id,
+               m.class_id,
+               m.student_user_id,
+               m.join_time,
+               m.status,
+               u.nick_name as student_nickname
+        from ai_edu_class_member m
+                 left join sys_user u on m.student_user_id = u.user_id
+        where m.class_id = #{classId}
+          and m.status = 1
+        order by m.join_time asc
+    </select>
+
+    <select id="selectByClassId" resultMap="AiClassMemberResult">
+        <include refid="selectAiClassMemberVo"/>
+        where class_id = #{classId}
+        order by join_time asc
+    </select>
+
+    <!-- 批量查询多个班级的成员 -->
+    <select id="selectByClassIds" resultMap="AiClassMemberResult">
+        <include refid="selectAiClassMemberVo"/>
+        where class_id in
+        <foreach collection="classIds" item="cid" open="(" separator="," close=")">
+            #{cid}
+        </foreach>
+        order by class_id, join_time asc
+    </select>
+
+    <select id="selectActiveByStudentUserId" resultMap="AiClassMemberResult">
+        <include refid="selectAiClassMemberVo"/>
+        where student_user_id = #{studentUserId}
+        and status = 1
+        order by join_time desc
+    </select>
+
+    <select id="countActiveByClassId" resultType="int">
+        select count(1)
+        from ai_edu_class_member
+        where class_id = #{classId}
+          and status = 1
+    </select>
+
+    <!-- 批量统计多个班级的活跃成员数 -->
+    <select id="countActiveByClassIds" resultType="java.util.HashMap">
+        select class_id as classId,
+        count(1) as memberCount
+        from ai_edu_class_member
+        where status = 1
+        and class_id in
+        <foreach collection="classIds" item="cid" open="(" separator="," close=")">
+            #{cid}
+        </foreach>
+        group by class_id
+    </select>
+
+    <insert id="insertAiClassMember" useGeneratedKeys="true" keyProperty="id">
+        insert into ai_edu_class_member (class_id, student_user_id, join_time, status, create_by, create_time,
+                                         update_by, update_time)
+        values (#{classId}, #{studentUserId}, #{joinTime}, #{status}, #{createBy}, #{createTime}, #{updateBy},
+                #{updateTime})
+    </insert>
+
+    <update id="updateStatusByClassAndStudent">
+        update ai_edu_class_member
+        set status = #{status}
+        where class_id = #{classId}
+          and student_user_id = #{studentUserId}
+    </update>
+    <select id="selectMemberStats" resultType="java.util.Map">
+        select total_lessons, used_lessons, remain_lessons
+        from ai_edu_class_member
+        where student_user_id = #{studentUserId}
+          and class_id = #{classId} limit 1
+    </select>
+
+    <!-- 原子扣减：remain_lessons > 0 守卫防止并发超扣为负数 -->
+    <update id="deductLessonAtomic">
+        update ai_edu_class_member
+        set used_lessons   = used_lessons + 1,
+            remain_lessons = remain_lessons - 1
+        where student_user_id = #{studentUserId}
+          and class_id = #{classId}
+          and remain_lessons &gt; 0
+    </update>
+
+    <!-- 原子退还：used_lessons > 0 守卫防止已用课时被退成负数 -->
+    <update id="refundLessonAtomic">
+        update ai_edu_class_member
+        set used_lessons   = used_lessons - 1,
+            remain_lessons = remain_lessons + 1
+        where student_user_id = #{studentUserId}
+          and class_id = #{classId}
+          and used_lessons &gt; 0
+    </update>
+</mapper>

@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.workflow.mapper.WfCcMapper">
+    <resultMap id="WfCcResult" type="com.ruoyi.workflow.domain.WfCc">
+        <id property="ccId" column="cc_id"/>
+        <result property="instanceId" column="instance_id"/>
+        <result property="nodeId" column="node_id"/>
+        <result property="nodeName" column="node_name"/>
+        <result property="userId" column="user_id"/>
+        <result property="isRead" column="is_read"/>
+        <result property="readTime" column="read_time"/>
+        <result property="createTime" column="create_time"/>
+        <result property="instanceTitle" column="instance_title"/>
+        <result property="businessType" column="business_type"/>
+        <result property="businessKey" column="business_key"/>
+        <result property="defKey" column="def_key"/>
+        <result property="startUserId" column="start_user_id"/>
+        <result property="startUserName" column="start_user_name"/>
+        <result property="startNickName" column="start_nick_name"/>
+    </resultMap>
+
+    <select id="selectMyCcPage" resultMap="WfCcResult">
+        select c.cc_id, c.instance_id, c.node_id, c.user_id, c.is_read, c.read_time, c.create_time
+        from wf_cc c
+        <where>
+            c.user_id = #{userId}
+            <if test="isRead != null and isRead != ''">
+                and c.is_read = #{isRead}
+            </if>
+            <if test="nodeId != null and nodeId != ''">
+                and c.node_id = #{nodeId}
+            </if>
+            <if test="instanceTitle != null and instanceTitle != ''">
+                and exists (
+                select 1 from wf_instance i
+                where i.instance_id = c.instance_id
+                and i.title like concat('%', #{instanceTitle}, '%')
+                union all
+                select 1 from wf_historic_instance hi
+                where hi.instance_id = c.instance_id
+                and hi.title like concat('%', #{instanceTitle}, '%')
+                )
+            </if>
+            <if test="businessType != null and businessType != ''">
+                and exists (
+                select 1 from wf_instance i
+                where i.instance_id = c.instance_id
+                and i.business_type = #{businessType}
+                union all
+                select 1 from wf_historic_instance hi
+                where hi.instance_id = c.instance_id
+                and hi.business_type = #{businessType}
+                )
+            </if>
+            <if test="params != null and params.beginCreateTime != null and params.beginCreateTime != ''">
+                and c.create_time <![CDATA[ >= ]]> #{params.beginCreateTime}
+            </if>
+            <if test="params != null and params.endCreateTime != null and params.endCreateTime != ''">
+                and c.create_time <![CDATA[ <= ]]> #{params.endCreateTime}
+            </if>
+        </where>
+        order by c.cc_id desc
+    </select>
+
+    <select id="selectCcDisplayByCcIds" resultMap="WfCcResult">
+        select c.cc_id, c.instance_id, c.node_id, n.node_name, c.user_id, c.is_read, c.read_time, c.create_time,
+        i.instance_title, i.business_type, i.business_key, i.def_key, i.start_user_id,
+        su.user_name as start_user_name, su.nick_name as start_nick_name
+        from wf_cc c
+        left join (
+        select x.instance_id, max(x.title) as instance_title, max(x.business_type) as business_type,
+        max(x.business_key) as business_key, max(x.def_key) as def_key, max(x.start_user_id) as start_user_id
+        from (
+        select instance_id, title, business_type, business_key, def_key, start_user_id
+        from wf_instance
+        where instance_id in
+        <foreach collection="instanceIds" item="iid" open="(" separator="," close=")">
+            #{iid}
+        </foreach>
+        union all
+        select instance_id, title, business_type, business_key, def_key, start_user_id
+        from wf_historic_instance
+        where instance_id in
+        <foreach collection="instanceIds" item="iid" open="(" separator="," close=")">
+            #{iid}
+        </foreach>
+        ) x
+        group by x.instance_id
+        ) i on i.instance_id = c.instance_id
+        left join sys_user su on su.user_id = i.start_user_id
+        left join (
+        select z.instance_id, z.node_id, max(z.node_name) as node_name
+        from (
+        select instance_id, node_id, node_name from wf_task
+        where instance_id in
+        <foreach collection="instanceIds" item="iid" open="(" separator="," close=")">
+            #{iid}
+        </foreach>
+        union all
+        select instance_id, node_id, node_name from wf_historic_task
+        where instance_id in
+        <foreach collection="instanceIds" item="iid" open="(" separator="," close=")">
+            #{iid}
+        </foreach>
+        ) z
+        group by z.instance_id, z.node_id
+        ) n on n.instance_id = c.instance_id and n.node_id = c.node_id
+        where c.cc_id in
+        <foreach collection="ccIds" item="cid" open="(" separator="," close=")">
+            #{cid}
+        </foreach>
+        order by c.cc_id desc
+    </select>
+
+    <insert id="insertWfCcBatch">
+        insert into wf_cc (instance_id, node_id, user_id, is_read, create_time)
+        values
+        <foreach collection="rows" item="r" separator=",">
+            (#{r.instanceId}, #{r.nodeId}, #{r.userId}, #{r.isRead}, #{r.createTime})
+        </foreach>
+    </insert>
+
+    <update id="updateReadByCcId">
+        update wf_cc
+        set is_read   = '1',
+            read_time = #{readTime}
+        where cc_id = #{ccId}
+          and user_id = #{userId}
+          and is_read = '0'
+    </update>
+
+    <update id="updateReadAllByUserId">
+        update wf_cc
+        set is_read   = '1',
+            read_time = #{readTime}
+        where user_id = #{userId}
+          and is_read = '0'
+    </update>
+
+    <select id="countUnreadByUserId" resultType="int">
+        select count(1)
+        from wf_cc
+        where user_id = #{userId}
+          and is_read = '0'
+    </select>
+
+    <select id="countCcByInstanceAndUser" resultType="int">
+        select count(1)
+        from wf_cc
+        where instance_id = #{instanceId}
+          and user_id = #{userId}
+    </select>
+</mapper>

@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiParentMessageMapper">
+    <resultMap id="AiParentMessageResult" type="com.ruoyi.aiedu.domain.AiParentMessage">
+        <id property="messageId" column="message_id"/>
+        <result property="classId" column="class_id"/>
+        <result property="senderId" column="sender_id"/>
+        <result property="receiverId" column="receiver_id"/>
+        <result property="content" column="content"/>
+        <result property="msgType" column="msg_type"/>
+        <result property="isRead" column="is_read"/>
+        <result property="readAt" column="read_at"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+    </resultMap>
+
+    <resultMap id="AiParentMessageVOResult" type="com.ruoyi.aiedu.domain.vo.AiParentMessageVO"
+               extends="AiParentMessageResult">
+        <result property="senderName" column="sender_name"/>
+        <result property="receiverName" column="receiver_name"/>
+    </resultMap>
+
+    <sql id="selectVo">
+        select m.message_id,
+               m.class_id,
+               m.sender_id,
+               m.receiver_id,
+               m.content,
+               m.msg_type,
+               m.is_read,
+               m.read_at,
+               m.create_by,
+               m.create_time,
+               s.nick_name as sender_name,
+               r.nick_name as receiver_name
+        from ai_edu_parent_message m
+                 left join sys_user s on m.sender_id = s.user_id
+                 left join sys_user r on m.receiver_id = r.user_id
+    </sql>
+
+    <select id="selectMessageById" resultMap="AiParentMessageVOResult">
+        <include refid="selectVo"/>
+        where m.message_id = #{messageId}
+    </select>
+
+    <select id="selectConversation" resultMap="AiParentMessageVOResult">
+        <include refid="selectVo"/>
+        where (m.sender_id = #{userId1} and m.receiver_id = #{userId2})
+        or (m.sender_id = #{userId2} and m.receiver_id = #{userId1})
+        order by m.create_time asc
+    </select>
+
+    <select id="selectUnreadByReceiver" resultMap="AiParentMessageVOResult">
+        <include refid="selectVo"/>
+        where m.receiver_id = #{receiverId} and m.is_read = '0'
+        order by m.create_time desc
+    </select>
+
+    <select id="countUnread" resultType="int">
+        select count(*)
+        from ai_edu_parent_message
+        where receiver_id = #{receiverId}
+          and is_read = '0'
+    </select>
+
+    <insert id="insertMessage" useGeneratedKeys="true" keyProperty="messageId">
+        insert into ai_edu_parent_message (class_id, sender_id, receiver_id, content,
+                                           msg_type, is_read, create_by, create_time)
+        values (#{classId}, #{senderId}, #{receiverId}, #{content},
+                #{msgType}, '0', #{createBy}, #{createTime})
+    </insert>
+
+    <update id="markAsRead">
+        update ai_edu_parent_message
+        set is_read = '1',
+            read_at = now()
+        where message_id = #{messageId}
+          and receiver_id = #{receiverId}
+    </update>
+
+    <update id="markAllAsRead">
+        update ai_edu_parent_message
+        set is_read = '1',
+            read_at = now()
+        where receiver_id = #{receiverId}
+          and sender_id = #{senderId}
+          and is_read = '0'
+    </update>
+
+    <select id="selectContacts" resultType="com.ruoyi.aiedu.domain.vo.ContactVO">
+        select u.user_id   as             userId,
+               u.nick_name as             nickName,
+               (select content
+                from ai_edu_parent_message
+                where (sender_id = #{userId} and receiver_id = u.user_id)
+                   or (sender_id = u.user_id and receiver_id = #{userId})
+                order by create_time desc limit 1) as lastMessage,
+               (select create_time from ai_edu_parent_message
+                where (sender_id = #{userId} and receiver_id = u.user_id)
+            or (sender_id = u.user_id and receiver_id = #{userId})
+            order by create_time desc limit 1) as lastTime, (select count (*) from ai_edu_parent_message
+            where sender_id = u.user_id and receiver_id =
+               #{userId} and is_read = '0') as unreadCount
+        from sys_user u
+        where u.user_id in (
+            select distinct case when sender_id = #{userId} then receiver_id else sender_id end
+            from ai_edu_parent_message
+            where sender_id = #{userId}
+           or receiver_id = #{userId}
+            )
+        order by lastTime desc
+    </select>
+</mapper>

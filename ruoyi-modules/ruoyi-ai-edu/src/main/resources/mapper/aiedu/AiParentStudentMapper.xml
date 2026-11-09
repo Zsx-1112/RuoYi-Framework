@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiParentStudentMapper">
+    <resultMap id="AiParentStudentResult" type="com.ruoyi.aiedu.domain.AiParentStudent">
+        <id property="id" column="id"/>
+        <result property="parentUserId" column="parent_user_id"/>
+        <result property="studentUserId" column="student_user_id"/>
+        <result property="relation" column="relation"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <sql id="selectVo">
+        select id,
+               parent_user_id,
+               student_user_id,
+               relation,
+               create_by,
+               create_time,
+               update_by,
+               update_time
+        from ai_edu_parent_student
+    </sql>
+
+    <select id="selectById" resultMap="AiParentStudentResult">
+        <include refid="selectVo"/>
+        where id = #{id}
+    </select>
+
+    <select id="selectByParentAndStudent" resultMap="AiParentStudentResult">
+        <include refid="selectVo"/>
+        where parent_user_id = #{parentUserId} and student_user_id = #{studentUserId}
+        limit 1
+    </select>
+
+    <select id="selectByParent" resultMap="AiParentStudentResult">
+        <include refid="selectVo"/>
+        where parent_user_id = #{parentUserId}
+    </select>
+
+    <select id="selectByStudent" resultMap="AiParentStudentResult">
+        <include refid="selectVo"/>
+        where student_user_id = #{studentUserId}
+    </select>
+
+    <select id="selectByClassId" resultMap="AiParentStudentResult">
+        select ps.id,
+               ps.parent_user_id,
+               ps.student_user_id,
+               ps.relation,
+               ps.create_by,
+               ps.create_time,
+               ps.update_by,
+               ps.update_time
+        from ai_edu_parent_student ps
+                 inner join ai_edu_class_member cm on ps.student_user_id = cm.student_user_id
+        where cm.class_id = #{classId}
+          and cm.status = 1
+        order by ps.create_time desc
+    </select>
+
+    <select id="selectParentIdsByStudent" resultType="long">
+        select parent_user_id
+        from ai_edu_parent_student
+        where student_user_id = #{studentUserId}
+    </select>
+
+    <insert id="insertParentStudent" useGeneratedKeys="true" keyProperty="id">
+        insert into ai_edu_parent_student (parent_user_id, student_user_id, relation,
+                                           create_by, create_time, update_by, update_time)
+        values (#{parentUserId}, #{studentUserId}, #{relation},
+                #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
+    </insert>
+
+    <delete id="deleteParentStudent">
+        delete
+        from ai_edu_parent_student
+        where id = #{id}
+    </delete>
+</mapper>

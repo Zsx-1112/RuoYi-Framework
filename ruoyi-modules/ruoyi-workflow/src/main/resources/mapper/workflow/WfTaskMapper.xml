@@ -1,0 +1,531 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.workflow.mapper.WfTaskMapper">
+    <resultMap id="WfTaskResult" type="com.ruoyi.workflow.domain.WfTask">
+        <id property="taskId" column="task_id"/>
+        <result property="engineTaskId" column="engine_task_id"/>
+        <result property="instanceId" column="instance_id"/>
+        <result property="nodeId" column="node_id"/>
+        <result property="nodeName" column="node_name"/>
+        <result property="assigneeUserId" column="assignee_user_id"/>
+        <result property="status" column="status"/>
+        <result property="taskType" column="task_type"/>
+        <result property="parentTaskId" column="parent_task_id"/>
+        <result property="originalAssignee" column="original_assignee"/>
+        <result property="comment" column="comment"/>
+        <result property="finishTime" column="finish_time"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+        <result property="instanceTitle" column="instance_title"/>
+        <result property="businessType" column="business_type"/>
+        <result property="businessKey" column="business_key"/>
+        <result property="defKey" column="def_key"/>
+        <result property="assigneeUserName" column="assignee_user_name"/>
+        <result property="assigneeNickName" column="assignee_nick_name"/>
+        <result property="startUserId" column="start_user_id"/>
+        <result property="startUserName" column="start_user_name"/>
+        <result property="startNickName" column="start_nick_name"/>
+        <result property="submitTime" column="submit_time"/>
+    </resultMap>
+
+    <resultMap id="WfTaskExtResult" type="com.ruoyi.workflow.domain.WfTaskExt">
+        <id property="extId" column="ext_id"/>
+        <result property="taskId" column="task_id"/>
+        <result property="operation" column="operation"/>
+        <result property="fromUser" column="from_user"/>
+        <result property="toUser" column="to_user"/>
+        <result property="comment" column="comment"/>
+        <result property="createTime" column="create_time"/>
+        <result property="fromUserName" column="from_user_name"/>
+        <result property="fromNickName" column="from_nick_name"/>
+        <result property="toUserName" column="to_user_name"/>
+        <result property="toNickName" column="to_nick_name"/>
+    </resultMap>
+
+    <sql id="taskCols">
+        t
+        .
+        task_id
+        , t.engine_task_id, t.instance_id, t.node_id, t.node_name, t.assignee_user_id, t.status,
+        t.task_type, t.parent_task_id, t.original_assignee,
+        t.comment, t.finish_time,
+        t.create_by, t.create_time, t.update_by, t.update_time
+    </sql>
+
+    <sql id="historicTaskCols">
+        t
+        .
+        task_id
+        , null as engine_task_id, t.instance_id, t.node_id, t.node_name, t.assignee_user_id, t.status,
+        t.task_type, t.parent_task_id, t.original_assignee,
+        t.comment, t.finish_time,
+        null as create_by, t.start_time as create_time, null as update_by, t.finish_time as update_time
+    </sql>
+
+    <select id="selectWfTaskById" resultMap="WfTaskResult">
+        select<include refid="taskCols"/>,
+        i.title as instance_title, i.business_type, i.business_key, i.def_key,
+        i.start_user_id, su.user_name as start_user_name, su.nick_name as start_nick_name, i.create_time as submit_time,
+        u.user_name as assignee_user_name, u.nick_name as assignee_nick_name
+        from wf_task t
+        join wf_instance i on i.instance_id = t.instance_id
+        left join sys_user u on u.user_id = t.assignee_user_id
+        left join sys_user su on su.user_id = i.start_user_id
+        where t.task_id = #{taskId}
+    </select>
+
+    <select id="selectHistoricWfTaskById" resultMap="WfTaskResult">
+        select<include refid="historicTaskCols"/>,
+        i.title as instance_title, i.business_type, i.business_key, i.def_key,
+        i.start_user_id, su.user_name as start_user_name, su.nick_name as start_nick_name,
+        i.start_time as submit_time,
+        u.user_name as assignee_user_name, u.nick_name as assignee_nick_name
+        from wf_historic_task t
+        join wf_historic_instance i on i.instance_id = t.instance_id
+        left join sys_user u on u.user_id = t.assignee_user_id
+        left join sys_user su on su.user_id = i.start_user_id
+        where t.task_id = #{taskId}
+    </select>
+
+    <update id="updateWfTaskFinishIfPending">
+        update wf_task
+        set status      = #{status},
+            comment     = #{comment},
+            finish_time = #{updateTime},
+            update_by   = #{updateBy},
+            update_time = #{updateTime}
+        where task_id = #{taskId}
+          and assignee_user_id = #{assigneeUserId}
+          and status = '0'
+    </update>
+
+    <insert id="insertWfTask" useGeneratedKeys="true" keyProperty="taskId">
+        insert into wf_task (instance_id, engine_task_id, node_id, node_name, assignee_user_id, status,
+                             task_type, parent_task_id, original_assignee,
+                             create_by, create_time)
+        values (#{instanceId}, #{engineTaskId}, #{nodeId}, #{nodeName}, #{assigneeUserId}, #{status},
+                #{taskType}, #{parentTaskId}, #{originalAssignee}, #{createBy}, #{createTime})
+    </insert>
+
+    <update id="updateWfTaskTransferIfPending">
+        update wf_task
+        set assignee_user_id  = #{assigneeUserId},
+            task_type         = #{taskType},
+            original_assignee = #{originalAssignee},
+            comment           = #{comment},
+            update_by         = #{updateBy},
+            update_time       = #{updateTime}
+        where task_id = #{taskId}
+          and assignee_user_id = #{expectAssigneeUserId}
+          and status = '0'
+    </update>
+
+    <update id="cancelPendingByEngineTaskIdIfPending">
+        update wf_task
+        set status      = '3',
+            finish_time = #{updateTime},
+            update_by   = #{updateBy},
+            update_time = #{updateTime}
+        where engine_task_id = #{engineTaskId}
+          and status = '0'
+    </update>
+
+    <update id="updateWfTask">
+        update wf_task
+        <set>
+            <if test="assigneeUserId != null">
+                assignee_user_id = #{assigneeUserId},
+            </if>
+            <if test="status != null">
+                status = #{status},
+            </if>
+            <if test="taskType != null and taskType != ''">
+                task_type = #{taskType},
+            </if>
+            <if test="parentTaskId != null">
+                parent_task_id = #{parentTaskId},
+            </if>
+            <if test="originalAssignee != null">
+                original_assignee = #{originalAssignee},
+            </if>
+            <if test="comment != null">
+                comment = #{comment},
+            </if>
+            <if test="finishTime != null">
+                finish_time = #{finishTime},
+            </if>
+            <if test="updateBy != null">
+                update_by = #{updateBy},
+            </if>
+            update_time = #{updateTime}
+        </set>
+        where task_id = #{taskId}
+    </update>
+
+    <select id="selectTodoList" resultMap="WfTaskResult">
+        select<include refid="taskCols"/>,
+        i.title as instance_title, i.business_type, i.business_key, i.def_key,
+        i.start_user_id, su.user_name as start_user_name, su.nick_name as start_nick_name, i.create_time as submit_time,
+        u.user_name as assignee_user_name, u.nick_name as assignee_nick_name
+        from wf_task t
+        join wf_instance i on i.instance_id = t.instance_id
+        left join sys_user u on u.user_id = t.assignee_user_id
+        left join sys_user su on su.user_id = i.start_user_id
+        <where>
+            t.status = '0'
+            <if test="assigneeUserId != null">
+                and t.assignee_user_id = #{assigneeUserId}
+            </if>
+            <if test="defKey != null and defKey != ''">
+                and i.def_key = #{defKey}
+            </if>
+            <if test="instanceTitle != null and instanceTitle != ''">
+                and i.title like concat('%', #{instanceTitle}, '%')
+            </if>
+            <if test="nodeName != null and nodeName != ''">
+                and t.node_name like concat('%', #{nodeName}, '%')
+            </if>
+            <if test="businessType != null and businessType != ''">
+                and i.business_type = #{businessType}
+            </if>
+            <if test="params != null and params.beginSubmitTime != null and params.beginSubmitTime != ''">
+                and i.create_time <![CDATA[ >= ]]> #{params.beginSubmitTime}
+            </if>
+            <if test="params != null and params.endSubmitTime != null and params.endSubmitTime != ''">
+                and i.create_time <![CDATA[ <= ]]> #{params.endSubmitTime}
+            </if>
+        </where>
+        order by t.task_id desc
+    </select>
+
+    <select id="selectDoneList" resultMap="WfTaskResult">
+        select *
+        from (
+        select *
+        from (
+        select<include refid="taskCols"/>,
+        i.title as instance_title, i.business_type, i.business_key, i.def_key,
+        i.start_user_id, su.user_name as start_user_name, su.nick_name as start_nick_name,
+        i.create_time as submit_time,
+        u.user_name as assignee_user_name, u.nick_name as assignee_nick_name
+        from wf_task t
+        join wf_instance i on i.instance_id = t.instance_id
+        left join sys_user u on u.user_id = t.assignee_user_id
+        left join sys_user su on su.user_id = i.start_user_id
+        <where>
+            t.status in ('1', '2', '4')
+            <if test="assigneeUserId != null">
+                and t.assignee_user_id = #{assigneeUserId}
+            </if>
+            <if test="defKey != null and defKey != ''">
+                and i.def_key = #{defKey}
+            </if>
+            <if test="status != null and status != ''">
+                and t.status = #{status}
+            </if>
+            <if test="instanceTitle != null and instanceTitle != ''">
+                and i.title like concat('%', #{instanceTitle}, '%')
+            </if>
+            <if test="nodeName != null and nodeName != ''">
+                and t.node_name like concat('%', #{nodeName}, '%')
+            </if>
+            <if test="businessType != null and businessType != ''">
+                and i.business_type = #{businessType}
+            </if>
+            <if test="params != null and params.beginSubmitTime != null and params.beginSubmitTime != ''">
+                and i.create_time <![CDATA[ >= ]]> #{params.beginSubmitTime}
+            </if>
+            <if test="params != null and params.endSubmitTime != null and params.endSubmitTime != ''">
+                and i.create_time <![CDATA[ <= ]]> #{params.endSubmitTime}
+            </if>
+            <if test="params != null and params.beginFinishTime != null and params.beginFinishTime != ''">
+                and t.finish_time <![CDATA[ >= ]]> #{params.beginFinishTime}
+            </if>
+            <if test="params != null and params.endFinishTime != null and params.endFinishTime != ''">
+                and t.finish_time <![CDATA[ <= ]]> #{params.endFinishTime}
+            </if>
+        </where>
+        order by t.finish_time desc, t.task_id desc
+        limit #{limit}
+        ) active_done
+        union all
+        select *
+        from (
+        select<include refid="historicTaskCols"/>,
+        i.title as instance_title, i.business_type, i.business_key, i.def_key,
+        i.start_user_id, su.user_name as start_user_name, su.nick_name as start_nick_name,
+        i.start_time as submit_time,
+        u.user_name as assignee_user_name, u.nick_name as assignee_nick_name
+        from wf_historic_task t
+        join wf_historic_instance i on i.instance_id = t.instance_id
+        left join sys_user u on u.user_id = t.assignee_user_id
+        left join sys_user su on su.user_id = i.start_user_id
+        <where>
+            t.status in ('1', '2', '4')
+            <if test="assigneeUserId != null">
+                and t.assignee_user_id = #{assigneeUserId}
+            </if>
+            <if test="defKey != null and defKey != ''">
+                and i.def_key = #{defKey}
+            </if>
+            <if test="status != null and status != ''">
+                and t.status = #{status}
+            </if>
+            <if test="instanceTitle != null and instanceTitle != ''">
+                and i.title like concat('%', #{instanceTitle}, '%')
+            </if>
+            <if test="nodeName != null and nodeName != ''">
+                and t.node_name like concat('%', #{nodeName}, '%')
+            </if>
+            <if test="businessType != null and businessType != ''">
+                and i.business_type = #{businessType}
+            </if>
+            <if test="params != null and params.beginSubmitTime != null and params.beginSubmitTime != ''">
+                and i.start_time <![CDATA[ >= ]]> #{params.beginSubmitTime}
+            </if>
+            <if test="params != null and params.endSubmitTime != null and params.endSubmitTime != ''">
+                and i.start_time <![CDATA[ <= ]]> #{params.endSubmitTime}
+            </if>
+            <if test="params != null and params.beginFinishTime != null and params.beginFinishTime != ''">
+                and t.finish_time <![CDATA[ >= ]]> #{params.beginFinishTime}
+            </if>
+            <if test="params != null and params.endFinishTime != null and params.endFinishTime != ''">
+                and t.finish_time <![CDATA[ <= ]]> #{params.endFinishTime}
+            </if>
+        </where>
+        order by t.finish_time desc, t.task_id desc
+        limit #{limit}
+        ) historic_done
+        ) t
+        order by t.finish_time desc, t.task_id desc
+    </select>
+
+    <select id="selectInstanceTaskHistory" resultMap="WfTaskResult">
+        select *
+        from (
+        select<include refid="taskCols"/>,
+        i.title as instance_title, i.business_type, i.business_key, i.def_key,
+        i.start_user_id, su.user_name as start_user_name, su.nick_name as start_nick_name,
+        i.create_time as submit_time,
+        u.user_name as assignee_user_name, u.nick_name as assignee_nick_name
+        from wf_task t
+        join wf_instance i on i.instance_id = t.instance_id
+        left join sys_user u on u.user_id = t.assignee_user_id
+        left join sys_user su on su.user_id = i.start_user_id
+        where t.instance_id = #{instanceId}
+        union all
+        select<include refid="historicTaskCols"/>,
+        i.title as instance_title, i.business_type, i.business_key, i.def_key,
+        i.start_user_id, su.user_name as start_user_name, su.nick_name as start_nick_name,
+        i.start_time as submit_time,
+        u.user_name as assignee_user_name, u.nick_name as assignee_nick_name
+        from wf_historic_task t
+        join wf_historic_instance i on i.instance_id = t.instance_id
+        left join sys_user u on u.user_id = t.assignee_user_id
+        left join sys_user su on su.user_id = i.start_user_id
+        where t.instance_id = #{instanceId}
+        ) t
+        order by t.task_id asc
+    </select>
+
+    <update id="cancelPendingByInstanceId">
+        update wf_task
+        set status      = '3',
+            finish_time = sysdate(),
+            update_by   = #{updateBy},
+            update_time = sysdate()
+        where instance_id = #{instanceId}
+          and status = '0'
+    </update>
+
+    <select id="countPendingByInstanceAndNode" resultType="int">
+        select count(1)
+        from wf_task
+        where instance_id = #{instanceId}
+          and node_id = #{nodeId}
+          and status = '0'
+    </select>
+
+    <select id="countPendingByInstanceNodeAndAssignee" resultType="int">
+        select count(1)
+        from wf_task
+        where instance_id = #{instanceId}
+          and node_id = #{nodeId}
+          and assignee_user_id = #{assigneeUserId}
+          and status = '0'
+    </select>
+
+    <update id="cancelPendingByInstanceAndNode">
+        update wf_task
+        set status      = '3',
+            finish_time = sysdate(),
+            update_by   = #{updateBy},
+            update_time = sysdate()
+        where instance_id = #{instanceId}
+          and node_id = #{nodeId}
+          and status = '0'
+    </update>
+
+    <select id="selectNodeAssigneeUserIds" resultType="long">
+        select y.user_id
+        from (select x.user_id,
+                     min(x.sort_order)   as sort_order,
+                     min(x.source_order) as source_order
+              from (select cast(a.assignee_value as unsigned) as user_id,
+                           ifnull(a.sort_order, 0)            as sort_order,
+                           0                                  as source_order
+                    from wf_node_assignee a
+                    where a.def_id = #{defId}
+                      and a.node_id = #{nodeId}
+                      and upper(a.assignee_type) = 'USER'
+                      and a.assignee_value regexp '^[0-9]+$'
+
+                    union all
+
+                    select ur.user_id as user_id, ifnull(a.sort_order, 0) as sort_order, 1 as source_order
+                    from wf_node_assignee a
+                        join sys_role r
+                    on r.role_key = a.assignee_value and r.status = '0'
+                        join sys_user_role ur on ur.role_id = r.role_id
+                        join sys_user u on u.user_id = ur.user_id and u.del_flag = '0' and u.status = '0'
+                    where a.def_id = #{defId}
+                      and a.node_id = #{nodeId}
+                      and upper (a.assignee_type) = 'ROLE'
+
+                    union all
+
+                    select u.user_id as user_id, ifnull(a.sort_order, 0) as sort_order, 2 as source_order
+                    from wf_node_assignee a
+                        join sys_user u
+                    on cast (u.dept_id as char) = a.assignee_value
+                        and u.del_flag = '0' and u.status = '0'
+                    where a.def_id = #{defId}
+                      and a.node_id = #{nodeId}
+                      and upper (a.assignee_type) = 'DEPT'
+
+                    union all
+
+                    select u.user_id as user_id, ifnull(a.sort_order, 0) as sort_order, 3 as source_order
+                    from wf_node_assignee a
+                        join sys_user su
+                    on su.user_id = #{startUserId}
+                        join sys_dept sd on sd.dept_id = su.dept_id
+                        join sys_user u on u.dept_id = sd.parent_id and u.del_flag = '0' and u.status = '0'
+                    where a.def_id = #{defId}
+                      and a.node_id = #{nodeId}
+                      and upper (a.assignee_type) = 'PARENT_DEPT'
+                      and sd.parent_id is not null
+                      and sd.parent_id
+                        > 0) x
+              where x.user_id is not null
+              group by x.user_id) y
+        order by y.sort_order asc, y.source_order asc, y.user_id asc
+    </select>
+
+    <select id="selectActiveDelegateUserId" resultType="long">
+        select d.delegate_to_id
+        from wf_user_delegate d
+                 join sys_user u
+                      on u.user_id = d.delegate_to_id and u.del_flag = '0' and u.status = '0'
+        where d.delegator_id = #{delegatorId}
+          and d.enabled = '1'
+          and d.start_time <![CDATA[ <= ]]> #{now}
+          and d.end_time <![CDATA[ >= ]]> #{now}
+          and (d.process_def_key is null or d.process_def_key = '' or d.process_def_key = #{defKey})
+        order by case when d.process_def_key = #{defKey} then 0 else 1 end,
+                 d.delegate_id desc limit 1
+    </select>
+
+    <insert id="insertTaskExt">
+        insert into wf_task_ext (task_id, operation, from_user, to_user, comment, create_time)
+        values (#{taskId}, #{operation}, #{fromUser}, #{toUser}, #{comment}, #{createTime})
+    </insert>
+
+    <select id="selectInstanceTaskOperationHistory" resultMap="WfTaskExtResult">
+        select e.ext_id,
+               e.task_id,
+               e.operation,
+               e.from_user,
+               e.to_user,
+               e.comment,
+               e.create_time,
+               fu.user_name as from_user_name,
+               fu.nick_name as from_nick_name,
+               tu.user_name as to_user_name,
+               tu.nick_name as to_nick_name
+        from wf_task_ext e
+                 join (select task_id, instance_id
+                       from wf_task
+                       where instance_id = #{instanceId}
+                       union all
+                       select task_id, instance_id
+                       from wf_historic_task
+                       where instance_id = #{instanceId}) t on t.task_id = e.task_id
+                 left join sys_user fu on fu.user_id = e.from_user
+                 left join sys_user tu on tu.user_id = e.to_user
+        order by e.ext_id asc
+    </select>
+
+    <insert id="insertHistoricByInstanceId">
+        insert
+        ignore into wf_historic_task (task_id, instance_id, node_id, node_name, assignee_user_id, status,
+            task_type, parent_task_id, original_assignee,
+            comment, start_time, finish_time, duration, create_time)
+        select t.task_id,
+               t.instance_id,
+               t.node_id,
+               t.node_name,
+               t.assignee_user_id,
+               t.status,
+               ifnull(t.task_type, 'NORMAL') as task_type,
+               t.parent_task_id,
+               t.original_assignee,
+               t.comment,
+               t.create_time                 as start_time,
+               t.finish_time,
+               case
+                   when t.create_time is not null and t.finish_time is not null
+                       then timestampdiff(microsecond, t.create_time, t.finish_time) div 1000
+                   else null
+                   end                       as duration,
+               sysdate()
+        from wf_task t
+        where t.instance_id = #{instanceId}
+    </insert>
+
+    <delete id="deleteByInstanceId">
+        delete
+        from wf_task
+        where instance_id = #{instanceId}
+    </delete>
+
+    <select id="selectPendingByEngineTaskId" resultMap="WfTaskResult">
+        select
+        <include refid="taskCols"/>
+        from wf_task t
+        where t.engine_task_id = #{engineTaskId} and t.status = '0'
+        limit 1
+    </select>
+
+    <select id="selectPendingByInstanceId" resultMap="WfTaskResult">
+        select
+        <include refid="taskCols"/>
+        from wf_task t
+        where t.instance_id = #{instanceId} and t.status = '0'
+    </select>
+
+    <select id="countTaskParticipation" resultType="int">
+        select (select count(1)
+                from wf_task t
+                where t.instance_id = #{instanceId}
+                  and t.assignee_user_id = #{userId})
+                   + (select count(1)
+                      from wf_historic_task t
+                      where t.instance_id = #{instanceId}
+                        and t.assignee_user_id = #{userId})
+    </select>
+</mapper>

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.SysDashboardMapper">
+    <select id="countValidUsers" resultType="long">
+        SELECT COUNT(*)
+        FROM sys_user
+        WHERE del_flag = '0'
+    </select>
+
+    <select id="countLoginSuccessToday" resultType="long">
+        SELECT COUNT(*)
+        FROM sys_logininfor
+        WHERE status = '0'
+          AND access_time &gt;= CURDATE()
+          AND access_time &lt; DATE_ADD(CURDATE(), INTERVAL 1 DAY)
+    </select>
+
+    <select id="countOperLogToday" resultType="long">
+        SELECT COUNT(*)
+        FROM sys_oper_log
+        WHERE oper_time &gt;= CURDATE()
+          AND oper_time &lt; DATE_ADD(CURDATE(), INTERVAL 1 DAY)
+    </select>
+
+    <select id="countOperLogFailedToday" resultType="long">
+        SELECT COUNT(*)
+        FROM sys_oper_log
+        WHERE status = 1
+          AND oper_time &gt;= CURDATE()
+          AND oper_time &lt; DATE_ADD(CURDATE(), INTERVAL 1 DAY)
+    </select>
+
+    <!-- MySQL???? days ???????????????????? -->
+    <select id="selectLoginCountByDay" resultType="java.util.Map">
+        SELECT DATE_FORMAT(access_time, '%Y-%m-%d') AS statDate,
+               COUNT(*)                             AS cnt
+        FROM sys_logininfor
+        WHERE status = '0'
+          AND access_time &gt;= DATE_SUB(CURDATE(), INTERVAL #{daySpan} DAY)
+        GROUP BY DATE_FORMAT(access_time, '%Y-%m-%d')
+        ORDER BY statDate
+    </select>
+
+    <select id="selectOperLogGroupByTitle" resultType="java.util.Map">
+        SELECT title AS name, COUNT(*) AS value
+        FROM sys_oper_log
+        WHERE oper_time &gt;= DATE_SUB(CURDATE()
+            , INTERVAL 30 DAY)
+          AND title IS NOT NULL
+          AND title != ''
+        GROUP BY title
+        ORDER BY value DESC
+            LIMIT #{limit}
+    </select>
+
+    <select id="selectRecentOperLogs" resultType="java.util.Map">
+        SELECT oper_id   AS operId,
+               title     AS title,
+               oper_time AS operTime,
+               status    AS status,
+               oper_name AS operName
+        FROM sys_oper_log
+        ORDER BY oper_time DESC
+            LIMIT #{limit}
+    </select>
+</mapper>

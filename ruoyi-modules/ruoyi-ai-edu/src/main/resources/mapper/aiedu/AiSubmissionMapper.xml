@@ -1,0 +1,392 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiSubmissionMapper">
+    <resultMap id="AiSubmissionResult" type="com.ruoyi.aiedu.domain.AiSubmission">
+        <id property="submissionId" column="submission_id"/>
+        <result property="assignmentId" column="assignment_id"/>
+        <result property="studentUserId" column="student_user_id"/>
+        <result property="answerContent" column="answer_content"/>
+        <result property="attachUrl" column="attach_url"/>
+        <result property="submitTime" column="submit_time"/>
+        <result property="reviewStatus" column="review_status"/>
+        <result property="aiScore" column="ai_score"/>
+        <result property="aiComment" column="ai_comment"/>
+        <result property="finalScore" column="final_score"/>
+        <result property="teacherComment" column="teacher_comment"/>
+        <result property="reviewTime" column="review_time"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <sql id="selectAiSubmissionVo">
+        select submission_id,
+               assignment_id,
+               student_user_id,
+               answer_content,
+               attach_url,
+               submit_time,
+               review_status,
+               ai_score,
+               ai_comment,
+               final_score,
+               teacher_comment,
+               review_time,
+               create_by,
+               create_time,
+               update_by,
+               update_time
+        from ai_edu_class_submission
+    </sql>
+
+    <select id="selectBySubmissionId" resultMap="AiSubmissionResult">
+        <include refid="selectAiSubmissionVo"/>
+        where submission_id = #{submissionId}
+    </select>
+
+    <select id="selectByAssignmentAndStudent" resultMap="AiSubmissionResult">
+        <include refid="selectAiSubmissionVo"/>
+        where assignment_id = #{assignmentId}
+        and student_user_id = #{studentUserId}
+        limit 1
+    </select>
+
+    <select id="selectByAssignmentId" resultMap="AiSubmissionResult">
+        <include refid="selectAiSubmissionVo"/>
+        where assignment_id = #{assignmentId}
+        order by submit_time asc
+    </select>
+
+    <select id="selectByStudentUserId" resultMap="AiSubmissionResult">
+        <include refid="selectAiSubmissionVo"/>
+        where student_user_id = #{studentUserId}
+        order by create_time desc
+    </select>
+
+    <insert id="insertAiSubmission" useGeneratedKeys="true" keyProperty="submissionId">
+        insert into ai_edu_class_submission (assignment_id, student_user_id, answer_content, attach_url, submit_time,
+                                             review_status, ai_score, ai_comment, final_score, teacher_comment,
+                                             review_time, create_by, create_time, update_by, update_time)
+        values (#{assignmentId}, #{studentUserId}, #{answerContent}, #{attachUrl}, #{submitTime},
+                #{reviewStatus}, #{aiScore}, #{aiComment}, #{finalScore}, #{teacherComment},
+                #{reviewTime}, #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
+    </insert>
+
+    <update id="updateAiSubmission">
+        update ai_edu_class_submission
+        set answer_content = #{answerContent},
+            attach_url     = #{attachUrl},
+            submit_time    = #{submitTime},
+            review_status  = #{reviewStatus},
+            update_by      = #{updateBy},
+            update_time    = #{updateTime}
+        where submission_id = #{submissionId}
+    </update>
+
+    <update id="updateAiPreReviewResult">
+        update ai_edu_class_submission
+        set ai_score    = #{aiScore},
+            ai_comment  = #{aiComment},
+            update_by   = 'ai-pre-review',
+            update_time = #{updateTime}
+        where submission_id = #{submissionId}
+          and review_status &lt;&gt; 2
+    </update>
+
+    <update id="updateReviewResult">
+        update ai_edu_class_submission
+        set final_score     = #{finalScore},
+            teacher_comment = #{teacherComment},
+            review_status   = 2,
+            review_time     = #{reviewTime},
+            update_by       = #{updateBy},
+            update_time     = #{updateTime}
+        where submission_id = #{submissionId}
+    </update>
+
+    <select id="countByAssignmentAndStatus" resultType="int">
+        select count(1)
+        from ai_edu_class_submission
+        where assignment_id = #{assignmentId}
+          and review_status = #{reviewStatus}
+    </select>
+
+    <!-- 批量统计多个作业的提交/批改数量（供作业列表页一次取回） -->
+    <select id="countByAssignmentIds" resultType="java.util.HashMap">
+        select assignment_id as assignmentId,
+        sum(case when review_status = 1 then 1 else 0 end) as submittedCount,
+        sum(case when review_status = 2 then 1 else 0 end) as reviewedCount
+        from ai_edu_class_submission
+        where assignment_id in
+        <foreach collection="assignmentIds" item="aid" open="(" separator="," close=")">
+            #{aid}
+        </foreach>
+        group by assignment_id
+    </select>
+
+    <select id="averageFinalScoreByAssignment" resultType="java.lang.Double">
+        select avg(final_score)
+        from ai_edu_class_submission
+        where assignment_id = #{assignmentId}
+          and review_status = 2
+          and final_score is not null
+    </select>
+
+    <select id="averageFinalScoreByClass" resultType="java.lang.Double">
+        select avg(s.final_score)
+        from ai_edu_class_submission s
+                 inner join ai_edu_class_assignment a on a.assignment_id = s.assignment_id
+        where a.class_id = #{classId}
+          and s.review_status = 2
+          and s.final_score is not null
+    </select>
+
+    <select id="statByStudentInClass" resultType="java.util.HashMap">
+        select s.student_user_id                                                                       as studentUserId,
+               count(1)                                                                                as totalCount,
+               sum(case when s.review_status = 1 then 1 else 0 end)                                    as submittedCount,
+               sum(case when s.review_status = 2 then 1 else 0 end)                                    as reviewedCount,
+               avg(case when s.review_status = 2 and s.final_score is not null then s.final_score end) as averageScore
+        from ai_edu_class_submission s
+                 inner join ai_edu_class_assignment a on a.assignment_id = s.assignment_id
+        where a.class_id = #{classId}
+        group by s.student_user_id
+    </select>
+
+    <select id="countByClassAndStatus" resultType="int">
+        select count(1)
+        from ai_edu_class_submission s
+                 inner join ai_edu_class_assignment a on a.assignment_id = s.assignment_id
+        where a.class_id = #{classId}
+          and s.review_status = #{reviewStatus}
+    </select>
+
+    <select id="recent7DaysSubmissionByClass" resultType="java.util.HashMap">
+        select date_format(s.submit_time, '%Y-%m-%d') as date,
+               count(1) as count
+        from ai_edu_class_submission s
+            inner join ai_edu_class_assignment a
+        on a.assignment_id = s.assignment_id
+        where a.class_id = #{classId}
+          and s.submit_time is not null
+          and s.submit_time >= date_sub(#{now}
+            , interval 7 day)
+        group by date_format(s.submit_time, '%Y-%m-%d')
+        order by date asc
+    </select>
+
+    <!-- ========== V2.2.0 学情增强 ========== -->
+
+    <!-- 知识点掌握度：从 score_detail_json 解析知识点 -->
+    <select id="statKnowledgeByClass" resultType="java.util.HashMap">
+        select json_unquote(json_extract(s.score_detail_json,
+                                         concat('$[', idx.i, '].knowledgeTag')))        as knowledgePoint,
+               avg(json_unquote(json_extract(s.score_detail_json,
+                                             concat('$[', idx.i, '].score'))) /
+                   json_unquote(json_extract(s.score_detail_json,
+                                             concat('$[', idx.i, '].maxScore')))) * 100 as correctRate,
+               count(1)                                                                 as totalQuestions
+        from ai_edu_class_submission s
+                 inner join ai_edu_class_assignment a on a.assignment_id = s.assignment_id
+                 inner join (select 0 as i
+                             union
+                             select 1
+                             union
+                             select 2
+                             union
+                             select 3
+                             union
+                             select 4
+                             union
+                             select 5
+                             union
+                             select 6
+                             union
+                             select 7
+                             union
+                             select 8
+                             union
+                             select 9) idx
+        where a.class_id = #{classId}
+          and s.review_status = 2
+          and s.score_detail_json is not null
+          and s.score_detail_json != ''
+          and json_extract(s.score_detail_json, concat('$[', idx.i, '].knowledgeTag')) is not null
+        group by knowledgePoint
+        order by correctRate asc
+    </select>
+
+    <!-- 成绩分布 -->
+    <select id="statScoreDistributionByClass" resultType="java.util.HashMap">
+        select case
+                   when s.final_score >= 90 then '90-100'
+                   when s.final_score >= 80 then '80-89'
+                   when s.final_score >= 70 then '70-79'
+                   when s.final_score >= 60 then '60-69'
+                   else '0-59'
+                   end                           as `range`,
+               count(distinct s.student_user_id) as `count`
+        from ai_edu_class_submission s
+                 inner join ai_edu_class_assignment a on a.assignment_id = s.assignment_id
+        where a.class_id = #{classId}
+          and s.review_status = 2
+          and s.final_score is not null
+        group by `range`
+        order by `range` asc
+    </select>
+
+    <!-- 长期趋势 -->
+    <select id="statTrendByClass" resultType="java.util.HashMap">
+        select date_format(s.review_time, '%Y-%m-%d') as `date`,
+               avg(s.final_score)                     as averageScore,
+               count(distinct s.submission_id)        as submissionCount
+        from ai_edu_class_submission s
+                 inner join ai_edu_class_assignment a on a.assignment_id = s.assignment_id
+        where a.class_id = #{classId}
+          and s.review_status = 2
+          and s.final_score is not null
+          and s.review_time >= date_sub(#{now}, interval #{days} day)
+        group by date_format(s.review_time, '%Y-%m-%d')
+        order by `date` asc
+    </select>
+
+    <!-- ========== 批量统计（消除学情统计 N+1） ========== -->
+
+    <!-- 按班级批量统计提交/批改数量与平均分 -->
+    <select id="statClassOverviewByClassIds" resultType="java.util.HashMap">
+        select a.class_id as classId,
+        sum(case when s.review_status = 1 then 1 else 0 end) as submittedCount,
+        sum(case when s.review_status = 2 then 1 else 0 end) as reviewedCount,
+        avg(case when s.review_status = 2 and s.final_score is not null
+        then s.final_score end) as averageScore
+        from ai_edu_class_submission s
+        inner join ai_edu_class_assignment a on a.assignment_id = s.assignment_id
+        where a.class_id in
+        <foreach collection="classIds" item="cid" open="(" separator="," close=")">
+            #{cid}
+        </foreach>
+        group by a.class_id
+    </select>
+
+    <!-- 按班级批量统计每项作业的提交/批改数量与平均分 -->
+    <select id="statAssignmentOverviewByClassIds" resultType="java.util.HashMap">
+        select s.assignment_id as assignmentId,
+        a.class_id as classId,
+        sum(case when s.review_status = 1 then 1 else 0 end) as submittedCount,
+        sum(case when s.review_status = 2 then 1 else 0 end) as reviewedCount,
+        avg(case when s.review_status = 2 and s.final_score is not null
+        then s.final_score end) as averageScore
+        from ai_edu_class_submission s
+        inner join ai_edu_class_assignment a on a.assignment_id = s.assignment_id
+        where a.class_id in
+        <foreach collection="classIds" item="cid" open="(" separator="," close=")">
+            #{cid}
+        </foreach>
+        group by s.assignment_id, a.class_id
+    </select>
+
+    <!-- 按班级批量统计每位学生的提交/批改/平均分 -->
+    <select id="statByStudentInClassIds" resultType="java.util.HashMap">
+        select a.class_id as classId,
+        s.student_user_id as studentUserId,
+        count(1) as totalCount,
+        sum(case when s.review_status = 1 then 1 else 0 end) as submittedCount,
+        sum(case when s.review_status = 2 then 1 else 0 end) as reviewedCount,
+        avg(case when s.review_status = 2 and s.final_score is not null then s.final_score end) as averageScore
+        from ai_edu_class_submission s
+        inner join ai_edu_class_assignment a on a.assignment_id = s.assignment_id
+        where a.class_id in
+        <foreach collection="classIds" item="cid" open="(" separator="," close=")">
+            #{cid}
+        </foreach>
+        group by a.class_id, s.student_user_id
+    </select>
+
+    <!-- 按班级批量统计近 7 天每日提交数 -->
+    <select id="recent7DaysSubmissionByClassIds" resultType="java.util.HashMap">
+        select a.class_id as classId,
+        date_format(s.submit_time, '%Y-%m-%d') as date,
+        count(1) as count
+        from ai_edu_class_submission s
+        inner join ai_edu_class_assignment a on a.assignment_id = s.assignment_id
+        where a.class_id in
+        <foreach collection="classIds" item="cid" open="(" separator="," close=")">
+            #{cid}
+        </foreach>
+        and s.submit_time is not null
+        and s.submit_time >= date_sub(#{now}, interval 7 day)
+        group by a.class_id, date_format(s.submit_time, '%Y-%m-%d')
+        order by a.class_id, date asc
+    </select>
+
+    <!-- 按班级批量统计知识点掌握度 -->
+    <select id="statKnowledgeByClassIds" resultType="java.util.HashMap">
+        select a.class_id as classId,
+        json_unquote(json_extract(s.score_detail_json,
+        concat('$[', idx.i, '].knowledgeTag'))) as knowledgePoint,
+        avg(json_unquote(json_extract(s.score_detail_json,
+        concat('$[', idx.i, '].score'))) /
+        json_unquote(json_extract(s.score_detail_json,
+        concat('$[', idx.i, '].maxScore')))) * 100 as correctRate,
+        count(1) as totalQuestions
+        from ai_edu_class_submission s
+        inner join ai_edu_class_assignment a on a.assignment_id = s.assignment_id
+        inner join (select 0 as i union select 1 union select 2 union select 3 union select 4
+        union select 5 union select 6 union select 7 union select 8 union select 9) idx
+        where a.class_id in
+        <foreach collection="classIds" item="cid" open="(" separator="," close=")">
+            #{cid}
+        </foreach>
+        and s.review_status = 2
+        and s.score_detail_json is not null
+        and s.score_detail_json != ''
+        and json_extract(s.score_detail_json, concat('$[', idx.i, '].knowledgeTag')) is not null
+        group by a.class_id, knowledgePoint
+        order by a.class_id, correctRate asc
+    </select>
+
+    <!-- 按班级批量统计成绩分布 -->
+    <select id="statScoreDistributionByClassIds" resultType="java.util.HashMap">
+        select a.class_id as classId,
+        case
+        when s.final_score >= 90 then '90-100'
+        when s.final_score >= 80 then '80-89'
+        when s.final_score >= 70 then '70-79'
+        when s.final_score >= 60 then '60-69'
+        else '0-59'
+        end as `range`,
+        count(distinct s.student_user_id) as `count`
+        from ai_edu_class_submission s
+        inner join ai_edu_class_assignment a on a.assignment_id = s.assignment_id
+        where a.class_id in
+        <foreach collection="classIds" item="cid" open="(" separator="," close=")">
+            #{cid}
+        </foreach>
+        and s.review_status = 2
+        and s.final_score is not null
+        group by a.class_id, `range`
+        order by a.class_id, `range` asc
+    </select>
+
+    <!-- 按班级批量统计长期趋势 -->
+    <select id="statTrendByClassIds" resultType="java.util.HashMap">
+        select a.class_id as classId,
+        date_format(s.review_time, '%Y-%m-%d') as `date`,
+        avg(s.final_score) as averageScore,
+        count(distinct s.submission_id) as submissionCount
+        from ai_edu_class_submission s
+        inner join ai_edu_class_assignment a on a.assignment_id = s.assignment_id
+        where a.class_id in
+        <foreach collection="classIds" item="cid" open="(" separator="," close=")">
+            #{cid}
+        </foreach>
+        and s.review_status = 2
+        and s.final_score is not null
+        and s.review_time >= date_sub(#{now}, interval #{days} day)
+        group by a.class_id, date_format(s.review_time, '%Y-%m-%d')
+        order by a.class_id, `date` asc
+    </select>
+</mapper>

@@ -1,0 +1,212 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiWarningRecordMapper">
+    <resultMap id="AiWarningRecordResult" type="com.ruoyi.aiedu.domain.AiWarningRecord">
+        <id property="recordId" column="record_id"/>
+        <result property="classId" column="class_id"/>
+        <result property="ruleId" column="rule_id"/>
+        <result property="ruleType" column="rule_type"/>
+        <result property="studentUserId" column="student_user_id"/>
+        <result property="warningValue" column="warning_value"/>
+        <result property="warningMsg" column="warning_msg"/>
+        <result property="severity" column="severity"/>
+        <result property="status" column="status"/>
+        <result property="handledBy" column="handled_by"/>
+        <result property="handleTime" column="handle_time"/>
+        <result property="handleNote" column="handle_note"/>
+        <result property="createTime" column="create_time"/>
+    </resultMap>
+
+    <sql id="selectAiWarningRecordVo">
+        select record_id,
+               class_id,
+               rule_id,
+               rule_type,
+               student_user_id,
+               warning_value,
+               warning_msg,
+               severity,
+               status,
+               handled_by,
+               handle_time,
+               handle_note,
+               create_time
+        from ai_edu_warning_record
+    </sql>
+
+    <select id="selectByRecordId" resultMap="AiWarningRecordResult">
+        <include refid="selectAiWarningRecordVo"/>
+        where record_id = #{recordId}
+    </select>
+
+    <!-- 教师端预警概览：按班级统计未读数 -->
+    <select id="selectOverviewByTeacher" resultType="java.util.HashMap">
+        select c.class_id                                             as classId,
+               c.class_name                                           as className,
+               count(r.record_id)                                     as totalUnread,
+               sum(case when r.severity = 'HIGH' then 1 else 0 end)   as highCount,
+               sum(case when r.severity = 'MEDIUM' then 1 else 0 end) as mediumCount,
+               sum(case when r.severity = 'LOW' then 1 else 0 end)    as lowCount
+        from ai_edu_warning_record r
+                 inner join ai_edu_class c on c.class_id = r.class_id
+        where r.status = 'UNREAD'
+          and c.teacher_user_id = #{teacherUserId}
+        group by c.class_id, c.class_name
+        order by highCount desc, totalUnread desc
+    </select>
+
+    <!-- 预警记录列表 -->
+    <select id="selectWarningList" resultType="java.util.HashMap">
+        select r.record_id, r.class_id, c.class_name as className,
+        r.student_user_id as studentUserId,
+        r.rule_type as ruleType, r.warning_value as warningValue,
+        r.warning_msg as warningMsg, r.severity, r.status,
+        r.create_time as createTime
+        from ai_edu_warning_record r
+        inner join ai_edu_class c on c.class_id = r.class_id
+        where c.teacher_user_id = #{teacherUserId}
+        <if test="classId != null">
+            and r.class_id = #{classId}
+        </if>
+        <if test="ruleType != null and ruleType != ''">
+            and r.rule_type = #{ruleType}
+        </if>
+        <if test="severity != null and severity != ''">
+            and r.severity = #{severity}
+        </if>
+        <if test="status != null and status != ''">
+            and r.status = #{status}
+        </if>
+        order by r.create_time desc
+    </select>
+
+    <!-- 预警详情（带班级归属教师，用于鉴权） -->
+    <select id="selectWarningDetail" resultType="java.util.HashMap">
+        select r.record_id,
+               r.class_id,
+               c.class_name      as className,
+               c.teacher_user_id as teacherUserId,
+               r.student_user_id as studentUserId,
+               r.rule_type       as ruleType,
+               r.warning_value   as warningValue,
+               r.warning_msg     as warningMsg,
+               r.severity,
+               r.status,
+               r.handled_by      as handledBy,
+               r.handle_time     as handleTime,
+               r.handle_note     as handleNote,
+               r.create_time     as createTime
+        from ai_edu_warning_record r
+                 inner join ai_edu_class c on c.class_id = r.class_id
+        where r.record_id = #{recordId}
+    </select>
+
+    <insert id="insertAiWarningRecord" useGeneratedKeys="true" keyProperty="recordId">
+        insert into ai_edu_warning_record (class_id, rule_id, rule_type, student_user_id,
+                                           warning_value, warning_msg, severity, status,
+                                           handled_by, handle_time, handle_note, create_time)
+        values (#{classId}, #{ruleId}, #{ruleType}, #{studentUserId},
+                #{warningValue}, #{warningMsg}, #{severity}, #{status},
+                #{handledBy}, #{handleTime}, #{handleNote}, #{createTime})
+    </insert>
+
+    <update id="updateStatus">
+        update ai_edu_warning_record
+        set status      = #{status},
+            handled_by  = #{handledBy},
+            handle_time = #{handleTime},
+            handle_note = #{handleNote}
+        where record_id = #{recordId}
+    </update>
+
+    <select id="countUnreadByTeacher" resultType="int">
+        select count(1)
+        from ai_edu_warning_record r
+                 inner join ai_edu_class c on c.class_id = r.class_id
+        where c.teacher_user_id = #{teacherUserId}
+          and r.status = 'UNREAD'
+    </select>
+
+    <!-- ========== 扫描引擎 ========== -->
+
+    <!-- 提交率低于阈值 -->
+    <select id="scanLowSubmissionRate" resultType="java.util.HashMap">
+        select m.student_user_id      as studentUserId,
+               m.class_id             as classId,
+               count(s.submission_id) as actualSubmit,
+               count(a.assignment_id) as totalAssignment
+        from ai_edu_class_member m
+                 inner join ai_edu_class_assignment a on a.class_id = m.class_id
+            and a.status = 1
+                 left join ai_edu_class_submission s on s.assignment_id = a.assignment_id
+            and s.student_user_id = m.student_user_id
+        where m.class_id = #{classId}
+          and m.status = 1
+        group by m.student_user_id, m.class_id
+        having (actualSubmit / greatest(totalAssignment, 1)) * 100 &lt; #{threshold}
+    </select>
+
+    <!-- 成绩低于阈值（取最近5次平均） -->
+    <select id="scanLowScore" resultType="java.util.HashMap">
+        select s.student_user_id  as studentUserId,
+               a.class_id         as classId,
+               avg(s.final_score) as avgScore
+        from ai_edu_class_submission s
+                 inner join ai_edu_class_assignment a on a.assignment_id = s.assignment_id
+        where a.class_id = #{classId}
+          and s.review_status = 2
+          and s.final_score is not null
+        group by s.student_user_id, a.class_id
+        having avg(s.final_score) &lt; #{threshold}
+    </select>
+
+    <!-- 成绩持续下降(检查最近N次趋势) -->
+    <select id="scanScoreDrop" resultType="java.util.HashMap">
+        select t.student_user_id   as studentUserId,
+               t.class_id          as classId,
+               count(t.drop_count) as dropTimes
+        from (select s.student_user_id,
+                     a.class_id,
+                     case when @prev_score &lt;= s.final_score then 0 else 1 end as drop_count,
+                     @prev_score := s.final_score
+              from ai_edu_class_submission s
+                  inner join ai_edu_class_assignment a
+              on a.assignment_id = s.assignment_id
+                  inner join (select @prev_score := 100) vars
+              where a.class_id = #{classId}
+                and s.review_status = 2
+                and s.final_score is not null
+              order by s.student_user_id, a.publish_time asc) t
+        group by t.student_user_id, t.class_id
+        having dropTimes >= #{consecutiveTimes}
+    </select>
+
+    <!-- 连续缺交 -->
+    <select id="scanMissDeadline" resultType="java.util.HashMap">
+        select m.student_user_id                                   as studentUserId,
+               m.class_id                                          as classId,
+               count(case when s.submission_id is null then 1 end) as missCount
+        from ai_edu_class_member m
+                 inner join ai_edu_class_assignment a on a.class_id = m.class_id
+            and a.status = 1
+            and a.deadline &lt; now()
+                 left join ai_edu_class_submission s on s.assignment_id = a.assignment_id
+            and s.student_user_id = m.student_user_id
+        where m.class_id = #{classId}
+          and m.status = 1
+        group by m.student_user_id, m.class_id
+        having missCount >= #{consecutiveTimes}
+    </select>
+
+    <!-- 重复检查：同班级+同类型+同学生，24小时内是否已生成 -->
+    <select id="countRecentByRule" resultType="int">
+        select count(1)
+        from ai_edu_warning_record
+        where class_id = #{classId}
+          and rule_type = #{ruleType}
+          and student_user_id = #{studentUserId}
+          and create_time >= #{since}
+    </select>
+</mapper>

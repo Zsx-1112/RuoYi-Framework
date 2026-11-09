@@ -1,0 +1,213 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiOrderMapper">
+    <resultMap id="AiOrderResult" type="com.ruoyi.aiedu.domain.AiOrder">
+        <id property="orderId" column="order_id"/>
+        <result property="orderNo" column="order_no"/>
+        <result property="userId" column="user_id"/>
+        <result property="planId" column="plan_id"/>
+        <result property="planCode" column="plan_code"/>
+        <result property="planName" column="plan_name"/>
+        <result property="amount" column="amount"/>
+        <result property="orderStatus" column="order_status"/>
+        <result property="payStatus" column="pay_status"/>
+        <result property="payChannel" column="pay_channel"/>
+        <result property="sourceScene" column="source_scene"/>
+        <result property="returnPath" column="return_path"/>
+        <result property="snapshotJson" column="snapshot_json"/>
+        <result property="paidTime" column="paid_time"/>
+        <result property="effectiveStartTime" column="effective_start_time"/>
+        <result property="effectiveEndTime" column="effective_end_time"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <select id="selectLatestActivePaidOrderByUserId" resultMap="AiOrderResult">
+        select order_id,
+               order_no,
+               user_id,
+               plan_id,
+               plan_code,
+               plan_name,
+               amount,
+               order_status,
+               pay_status,
+               pay_channel,
+               source_scene,
+               return_path,
+               snapshot_json,
+               paid_time,
+               effective_start_time,
+               effective_end_time,
+               create_by,
+               create_time,
+               update_by,
+               update_time
+        from ai_edu_order
+        where user_id = #{userId}
+          and pay_status = 'PAID'
+          and order_status = 'PAID'
+          and effective_end_time >= #{now}
+        order by paid_time desc, order_id desc limit 1
+    </select>
+
+    <insert id="insertAiOrder" useGeneratedKeys="true" keyProperty="orderId">
+        insert into ai_edu_order (order_no, user_id, plan_id, plan_code, plan_name, amount, order_status, pay_status,
+                                  pay_channel, source_scene, return_path, snapshot_json, paid_time,
+                                  effective_start_time, effective_end_time, create_by, create_time, update_by,
+                                  update_time)
+        values (#{orderNo}, #{userId}, #{planId}, #{planCode}, #{planName}, #{amount}, #{orderStatus}, #{payStatus},
+                #{payChannel}, #{sourceScene}, #{returnPath}, #{snapshotJson}, #{paidTime},
+                #{effectiveStartTime}, #{effectiveEndTime}, #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
+    </insert>
+
+    <select id="selectByOrderNoAndUserId" resultMap="AiOrderResult">
+        select order_id,
+               order_no,
+               user_id,
+               plan_id,
+               plan_code,
+               plan_name,
+               amount,
+               order_status,
+               pay_status,
+               pay_channel,
+               source_scene,
+               return_path,
+               snapshot_json,
+               paid_time,
+               effective_start_time,
+               effective_end_time,
+               create_by,
+               create_time,
+               update_by,
+               update_time
+        from ai_edu_order
+        where order_no = #{orderNo}
+          and user_id = #{userId} limit 1
+    </select>
+
+    <select id="selectByOrderNo" resultMap="AiOrderResult">
+        select order_id,
+               order_no,
+               user_id,
+               plan_id,
+               plan_code,
+               plan_name,
+               amount,
+               order_status,
+               pay_status,
+               pay_channel,
+               source_scene,
+               return_path,
+               snapshot_json,
+               paid_time,
+               effective_start_time,
+               effective_end_time,
+               create_by,
+               create_time,
+               update_by,
+               update_time
+        from ai_edu_order
+        where order_no = #{orderNo} limit 1
+    </select>
+
+    <select id="selectByUserId" resultMap="AiOrderResult">
+        select order_id,
+               order_no,
+               user_id,
+               plan_id,
+               plan_code,
+               plan_name,
+               amount,
+               order_status,
+               pay_status,
+               pay_channel,
+               source_scene,
+               return_path,
+               snapshot_json,
+               paid_time,
+               effective_start_time,
+               effective_end_time,
+               create_by,
+               create_time,
+               update_by,
+               update_time
+        from ai_edu_order
+        where user_id = #{userId}
+        order by create_time desc, order_id desc
+    </select>
+
+    <update id="updatePaySuccess">
+        update ai_edu_order
+        set order_status         = 'PAID',
+            pay_status           = 'PAID',
+            paid_time            = #{paidTime},
+            effective_start_time = #{effectiveStartTime},
+            effective_end_time   = #{effectiveEndTime},
+            update_by            = #{updateBy},
+            update_time          = #{updateTime}
+        where order_id = #{orderId}
+          and pay_status &lt;&gt; 'PAID'
+    </update>
+
+    <update id="updatePaySuccessWithChannel">
+        update ai_edu_order
+        set order_status         = 'PAID',
+            pay_status           = 'PAID',
+            pay_channel          = #{payChannel},
+            channel_trade_no     = #{channelTradeNo},
+            paid_time            = #{paidTime},
+            effective_start_time = #{effectiveStartTime},
+            effective_end_time   = #{effectiveEndTime},
+            update_by            = #{updateBy},
+            update_time          = #{updateTime}
+        where order_id = #{orderId}
+          and pay_status &lt;&gt; 'PAID'
+    </update>
+
+    <select id="selectAllOrders" parameterType="com.ruoyi.aiedu.domain.AiOrder" resultMap="AiOrderResult">
+        select order_id, order_no, user_id, plan_id, plan_code, plan_name, amount,
+        order_status, pay_status, pay_channel, channel_trade_no,
+        source_scene, return_path, snapshot_json,
+        paid_time, effective_start_time, effective_end_time,
+        create_by, create_time, update_by, update_time
+        from ai_edu_order
+        <where>
+            <if test="orderNo != null and orderNo != ''">
+                and order_no like concat('%', #{orderNo}, '%')
+            </if>
+            <if test="userId != null">
+                and user_id = #{userId}
+            </if>
+            <if test="payStatus != null and payStatus != ''">
+                and pay_status = #{payStatus}
+            </if>
+            <if test="orderStatus != null and orderStatus != ''">
+                and order_status = #{orderStatus}
+            </if>
+            <if test="params.beginTime != null and params.beginTime != ''">
+                and create_time &gt;= #{params.beginTime}
+            </if>
+            <if test="params.endTime != null and params.endTime != ''">
+                and create_time &lt;= #{params.endTime}
+            </if>
+        </where>
+        order by create_time desc, order_id desc
+    </select>
+
+    <!-- 幂等守卫：并发/重复退款时第二个 UPDATE 影响 0 行，避免权益被重复回收 -->
+    <update id="updateOrderRefund">
+        update ai_edu_order
+        set order_status = 'REFUNDED',
+            pay_status   = 'REFUNDED',
+            update_by    = #{updateBy},
+            update_time  = #{updateTime}
+        where order_id = #{orderId}
+          and order_status != 'REFUNDED'
+    </update>
+</mapper>

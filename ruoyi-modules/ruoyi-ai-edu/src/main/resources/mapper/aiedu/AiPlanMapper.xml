@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiPlanMapper">
+    <resultMap id="AiPlanResult" type="com.ruoyi.aiedu.domain.AiPlan">
+        <id property="planId" column="plan_id"/>
+        <result property="planCode" column="plan_code"/>
+        <result property="planName" column="plan_name"/>
+        <result property="planLevel" column="plan_level"/>
+        <result property="priceAmount" column="price_amount"/>
+        <result property="priceUnit" column="price_unit"/>
+        <result property="status" column="status"/>
+        <result property="isRecommended" column="is_recommended"/>
+        <result property="displayOrder" column="display_order"/>
+        <result property="themeColor" column="theme_color"/>
+        <result property="subTitle" column="sub_title"/>
+        <result property="description" column="description"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <select id="selectByPlanCode" resultMap="AiPlanResult">
+        select plan_id,
+               plan_code,
+               plan_name,
+               plan_level,
+               price_amount,
+               price_unit,
+               status,
+               is_recommended,
+               display_order,
+               theme_color,
+               sub_title,
+               description,
+               create_by,
+               create_time,
+               update_by,
+               update_time
+        from ai_edu_plan
+        where plan_code = #{planCode} limit 1
+    </select>
+
+    <select id="selectEnabledPlans" resultMap="AiPlanResult">
+        select plan_id,
+               plan_code,
+               plan_name,
+               plan_level,
+               price_amount,
+               price_unit,
+               status,
+               is_recommended,
+               display_order,
+               theme_color,
+               sub_title,
+               description,
+               create_by,
+               create_time,
+               update_by,
+               update_time
+        from ai_edu_plan
+        where status = '0'
+        order by display_order asc, plan_level asc, plan_id asc
+    </select>
+
+    <select id="selectPlanById" resultMap="AiPlanResult">
+        select plan_id,
+               plan_code,
+               plan_name,
+               plan_level,
+               price_amount,
+               price_unit,
+               status,
+               is_recommended,
+               display_order,
+               theme_color,
+               sub_title,
+               description,
+               create_by,
+               create_time,
+               update_by,
+               update_time
+        from ai_edu_plan
+        where plan_id = #{planId}
+    </select>
+
+    <select id="selectAllPlans" parameterType="com.ruoyi.aiedu.domain.AiPlan" resultMap="AiPlanResult">
+        select plan_id, plan_code, plan_name, plan_level, price_amount, price_unit, status,
+        is_recommended, display_order, theme_color, sub_title, description,
+        create_by, create_time, update_by, update_time
+        from ai_edu_plan
+        <where>
+            <if test="planName != null and planName != ''">
+                and plan_name like concat('%', #{planName}, '%')
+            </if>
+            <if test="status != null and status != ''">
+                and status = #{status}
+            </if>
+        </where>
+        order by display_order asc, plan_id asc
+    </select>
+
+    <insert id="insertPlan" useGeneratedKeys="true" keyProperty="planId">
+        insert into ai_edu_plan (plan_code, plan_name, plan_level, price_amount, price_unit, status,
+                                 is_recommended, display_order, theme_color, sub_title, description,
+                                 create_by, create_time, update_by, update_time)
+        values (#{planCode}, #{planName}, #{planLevel}, #{priceAmount}, #{priceUnit}, #{status},
+                #{isRecommended}, #{displayOrder}, #{themeColor}, #{subTitle}, #{description},
+                #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
+    </insert>
+
+    <update id="updatePlan">
+        update ai_edu_plan
+        <set>
+            <if test="planName != null">
+                plan_name = #{planName},
+            </if>
+            <if test="planLevel != null">
+                plan_level = #{planLevel},
+            </if>
+            <if test="priceAmount != null">
+                price_amount = #{priceAmount},
+            </if>
+            <if test="priceUnit != null">
+                price_unit = #{priceUnit},
+            </if>
+            <if test="status != null">
+                status = #{status},
+            </if>
+            <if test="isRecommended != null">
+                is_recommended = #{isRecommended},
+            </if>
+            <if test="displayOrder != null">
+                display_order = #{displayOrder},
+            </if>
+            <if test="themeColor != null">
+                theme_color = #{themeColor},
+            </if>
+            <if test="subTitle != null">
+                sub_title = #{subTitle},
+            </if>
+            <if test="description != null">
+                description = #{description},
+            </if>
+            <if test="updateBy != null">
+                update_by = #{updateBy},
+            </if>
+            <if test="updateTime != null">
+                update_time = #{updateTime},
+            </if>
+        </set>
+        where plan_id = #{planId}
+    </update>
+
+    <update id="updatePlanStatus">
+        update ai_edu_plan
+        set status      = #{status},
+            update_by   = #{updateBy},
+            update_time = #{updateTime}
+        where plan_id = #{planId}
+    </update>
+</mapper>

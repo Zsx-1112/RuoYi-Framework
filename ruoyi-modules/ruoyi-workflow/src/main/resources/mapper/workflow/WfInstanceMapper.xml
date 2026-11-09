@@ -1,0 +1,228 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.workflow.mapper.WfInstanceMapper">
+    <resultMap id="WfInstanceResult" type="com.ruoyi.workflow.domain.WfInstance">
+        <id property="instanceId" column="instance_id"/>
+        <result property="defId" column="def_id"/>
+        <result property="defKey" column="def_key"/>
+        <result property="engineType" column="engine_type"/>
+        <result property="engineInstanceId" column="engine_instance_id"/>
+        <result property="businessType" column="business_type"/>
+        <result property="businessKey" column="business_key"/>
+        <result property="title" column="title"/>
+        <result property="status" column="status"/>
+        <result property="startUserId" column="start_user_id"/>
+        <result property="variablesJson" column="variables_json"/>
+        <result property="currentNodeId" column="current_node_id"/>
+        <result property="currentNodeName" column="current_node_name"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <sql id="selectCols">
+        instance_id
+        , engine_instance_id, def_id, def_key, engine_type, business_type, business_key, title, status, start_user_id, variables_json,
+        current_node_id, current_node_name, create_by, create_time, update_by, update_time
+    </sql>
+
+    <sql id="selectColsWithDisplayNodeName">
+        i
+        .
+        instance_id
+        , i.engine_instance_id, i.def_id, i.def_key, i.engine_type, i.business_type, i.business_key, i.title, i.status, i.start_user_id,
+        i.variables_json, i.current_node_id,
+        case
+            when i.current_node_name is not null and i.current_node_name != '' then i.current_node_name
+            when i.status = '1' then (
+                select t.node_name
+                from wf_task t
+                where t.instance_id = i.instance_id and t.status = '1'
+                order by t.task_id desc
+                limit 1
+            )
+            when i.status = '2' then (
+                select t.node_name
+                from wf_task t
+                where t.instance_id = i.instance_id and t.status = '2'
+                order by t.task_id desc
+                limit 1
+            )
+            else i.current_node_name
+        end
+        as current_node_name,
+        i.create_by, i.create_time, i.update_by, i.update_time
+    </sql>
+
+    <sql id="selectHistoricCols">
+        hi
+        .
+        instance_id
+        , hi.engine_instance_id, hi.def_id, hi.def_key, hi.engine_type, hi.business_type, hi.business_key, hi.title, hi.status,
+        hi.start_user_id, hi.variables_json, hi.current_node_id, hi.current_node_name,
+        null as create_by, hi.start_time as create_time, null as update_by, hi.end_time as update_time
+    </sql>
+
+    <select id="selectWfInstanceById" resultMap="WfInstanceResult">
+        select x.*
+        from (
+        select<include refid="selectColsWithDisplayNodeName"/>, 0 as data_src
+        from wf_instance i
+        where i.instance_id = #{instanceId}
+        union all
+        select<include refid="selectHistoricCols"/>, 1 as data_src
+        from wf_historic_instance hi
+        where hi.instance_id = #{instanceId}
+        ) x
+        order by x.data_src asc
+        limit 1
+    </select>
+
+    <select id="countRunningByBusiness" resultType="int">
+        select count(1)
+        from wf_instance
+        where business_type = #{businessType}
+          and business_key = #{businessKey}
+          and status = '0'
+    </select>
+
+    <select id="countByDefId" resultType="int">
+        select (select count(1) from wf_instance where def_id = #{defId})
+                   + (select count(1) from wf_historic_instance where def_id = #{defId})
+    </select>
+
+    <select id="countRunningByDefId" resultType="int">
+        select count(1)
+        from wf_instance
+        where def_id = #{defId}
+          and status = '0'
+    </select>
+
+    <insert id="insertWfInstance" useGeneratedKeys="true" keyProperty="instanceId">
+        insert into wf_instance (engine_instance_id, def_id, def_key, engine_type, business_type, business_key, title,
+                                 status, start_user_id,
+                                 variables_json, current_node_id, current_node_name, create_by, create_time)
+        values (#{engineInstanceId}, #{defId}, #{defKey}, #{engineType}, #{businessType}, #{businessKey}, #{title},
+                #{status}, #{startUserId},
+                #{variablesJson}, #{currentNodeId}, #{currentNodeName}, #{createBy}, #{createTime})
+    </insert>
+
+    <select id="lockWfInstanceById" resultType="long">
+        select instance_id
+        from wf_instance
+        where instance_id = #{instanceId}
+            for update
+    </select>
+
+    <update id="updateWfInstance">
+        update wf_instance
+        <set>
+            <if test="engineInstanceId != null">
+                engine_instance_id = #{engineInstanceId},
+            </if>
+            <if test="status != null">
+                status = #{status},
+            </if>
+            current_node_id = #{currentNodeId},
+            current_node_name = #{currentNodeName},
+            <if test="variablesJson != null">
+                variables_json = #{variablesJson},
+            </if>
+            <if test="updateBy != null">
+                update_by = #{updateBy},
+            </if>
+            update_time = #{updateTime}
+        </set>
+        where instance_id = #{instanceId}
+    </update>
+
+    <insert id="insertHistoricByInstanceId">
+        insert
+        ignore into wf_historic_instance (instance_id, def_id, def_key, business_type, business_key, title,
+            status, start_user_id, variables_json, current_node_id, current_node_name,
+            start_time, end_time, duration, create_time)
+        select i.instance_id,
+               i.def_id,
+               i.def_key,
+               i.business_type,
+               i.business_key,
+               i.title,
+               i.status,
+               i.start_user_id,
+               i.variables_json,
+               i.current_node_id,
+               i.current_node_name,
+               i.create_time,
+               ifnull(i.update_time, i.create_time) as end_time,
+               case
+                   when i.create_time is not null
+                       then timestampdiff(microsecond, i.create_time, ifnull(i.update_time, i.create_time)) div 1000
+                   else null
+                   end                              as duration,
+               sysdate()
+        from wf_instance i
+        where i.instance_id = #{instanceId}
+          and i.status in ('1', '2', '3')
+    </insert>
+
+    <delete id="deleteWfInstanceById">
+        delete
+        from wf_instance
+        where instance_id = #{instanceId}
+    </delete>
+
+    <select id="selectMyInstances" resultMap="WfInstanceResult">
+        select *
+        from (
+        select *
+        from (
+        select
+        <include refid="selectCols"/>
+        from wf_instance
+        <where>
+            <if test="startUserId != null">
+                and start_user_id = #{startUserId}
+            </if>
+            <if test="status != null and status != ''">
+                and status = #{status}
+            </if>
+            <if test="defKey != null and defKey != ''">
+                and def_key = #{defKey}
+            </if>
+            <if test="businessType != null and businessType != ''">
+                and business_type = #{businessType}
+            </if>
+        </where>
+        order by instance_id desc
+        limit #{limit}
+        ) active_my
+        union all
+        select *
+        from (
+        select
+        <include refid="selectHistoricCols"/>
+        from wf_historic_instance hi
+        <where>
+            <if test="startUserId != null">
+                and hi.start_user_id = #{startUserId}
+            </if>
+            <if test="status != null and status != ''">
+                and hi.status = #{status}
+            </if>
+            <if test="defKey != null and defKey != ''">
+                and hi.def_key = #{defKey}
+            </if>
+            <if test="businessType != null and businessType != ''">
+                and hi.business_type = #{businessType}
+            </if>
+        </where>
+        order by hi.instance_id desc
+        limit #{limit}
+        ) historic_my
+        ) i
+        order by i.instance_id desc
+    </select>
+</mapper>

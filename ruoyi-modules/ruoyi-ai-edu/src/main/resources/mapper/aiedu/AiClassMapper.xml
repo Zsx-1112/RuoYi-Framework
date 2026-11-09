@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiClassMapper">
+    <resultMap id="AiClassResult" type="com.ruoyi.aiedu.domain.AiClass">
+        <id property="classId" column="class_id"/>
+        <result property="teacherUserId" column="teacher_user_id"/>
+        <result property="className" column="class_name"/>
+        <result property="grade" column="grade"/>
+        <result property="subject" column="subject"/>
+        <result property="inviteCode" column="invite_code"/>
+        <result property="status" column="status"/>
+        <result property="remark" column="remark"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+        <result property="inviteExpireAt" column="invite_expire_at"/>
+    </resultMap>
+
+    <sql id="selectAiClassVo">
+        select class_id,
+               teacher_user_id,
+               class_name,
+               grade,
+               subject,
+               invite_code,
+               status,
+               remark,
+               create_by,
+               create_time,
+               update_by,
+               update_time,
+               invite_expire_at
+        from ai_edu_class
+    </sql>
+
+    <select id="selectByClassId" resultMap="AiClassResult">
+        <include refid="selectAiClassVo"/>
+        where class_id = #{classId}
+    </select>
+
+    <select id="selectByInviteCode" resultMap="AiClassResult">
+        <include refid="selectAiClassVo"/>
+        where invite_code = #{inviteCode}
+        limit 1
+    </select>
+
+    <select id="selectByTeacherUserId" resultMap="AiClassResult">
+        <include refid="selectAiClassVo"/>
+        where teacher_user_id = #{teacherUserId}
+        and status = 1
+        order by create_time desc
+    </select>
+
+    <!-- 批量查询多个班级 -->
+    <select id="selectByClassIds" resultMap="AiClassResult">
+        <include refid="selectAiClassVo"/>
+        where class_id in
+        <foreach collection="classIds" item="cid" open="(" separator="," close=")">
+            #{cid}
+        </foreach>
+    </select>
+
+    <insert id="insertAiClass" useGeneratedKeys="true" keyProperty="classId">
+        insert into ai_edu_class (teacher_user_id, class_name, grade, subject, invite_code, status, remark,
+                                  create_by, create_time, update_by, update_time)
+        values (#{teacherUserId}, #{className}, #{grade}, #{subject}, #{inviteCode}, #{status}, #{remark},
+                #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
+    </insert>
+
+    <update id="updateStatus">
+        update ai_edu_class
+        set status      = #{status},
+            update_by   = #{updateBy},
+            update_time = #{updateTime}
+        where class_id = #{classId}
+    </update>
+
+    <update id="updateClass">
+        update ai_edu_class
+        set class_name  = #{className},
+            grade       = #{grade},
+            subject     = #{subject},
+            remark      = #{remark},
+            update_by   = #{updateBy},
+            update_time = #{updateTime}
+        where class_id = #{classId}
+    </update>
+
+    <update id="updateInviteCode">
+        update ai_edu_class
+        set invite_code      = #{inviteCode},
+            invite_expire_at = NULL,
+            update_time      = #{updateTime}
+        where class_id = #{classId}
+    </update>
+
+    <update id="updateInviteExpireAt">
+        update ai_edu_class
+        set invite_expire_at = #{inviteExpireAt},
+            update_time      = #{updateTime}
+        where class_id = #{classId}
+    </update>
+</mapper>

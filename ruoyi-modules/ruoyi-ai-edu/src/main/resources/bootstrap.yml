@@ -1,0 +1,45 @@
+server:
+  port: 9206
+
+spring:
+  application:
+    name: ruoyi-ai-edu
+  profiles:
+    active: dev
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${nacos.server-addr:localhost:8848}
+        username: ${nacos.username:}
+        password: ${nacos.password:}
+      config:
+        server-addr: ${nacos.server-addr:localhost:8848}
+        username: ${nacos.username:}
+        password: ${nacos.password:}
+  config:
+    file-extension: yml
+    import:
+      - optional:nacos:application-${spring.profiles.active}.${spring.config.file-extension}
+      - optional:nacos:${spring.application.name}-${spring.profiles.active}.${spring.config.file-extension}
+
+aiedu:
+  ai:
+    # 默认关闭：未配置 aiedu.ai.apiKey 时会返回降级文案，避免生产环境静默失效
+    enabled: true
+    baseUrl: 'https://token.sensenova.cn'
+    model: sensenova-6.8-flash-lite
+    apiKey: 'sk-AeqnnffURzPgttS5qJPKXxbumbF5JMzl'
+    apiMode: chat
+    connectTimeout: 10000
+    readTimeout: 120000
+  pay:
+    mock-enabled: false
+    channel-secret: { }
+    timestamp-tolerance: 300
+  frontend:
+    site-url: https://edu.example.com
+    join-path: /ai-edu/student/join
+management:
+  health:
+    redis:
+      enabled: false

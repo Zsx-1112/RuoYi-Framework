@@ -1,0 +1,2 @@
+com.ruoyi.common.elasticsearch.config.ElasticsearchConfig
+com.ruoyi.common.elasticsearch.service.ElasticsearchService

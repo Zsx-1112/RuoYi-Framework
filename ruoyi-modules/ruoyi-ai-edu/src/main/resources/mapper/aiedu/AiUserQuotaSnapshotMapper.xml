@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiUserQuotaSnapshotMapper">
+    <resultMap id="AiUserQuotaSnapshotResult" type="com.ruoyi.aiedu.domain.AiUserQuotaSnapshot">
+        <id property="snapshotId" column="snapshot_id"/>
+        <result property="userId" column="user_id"/>
+        <result property="quotaType" column="quota_type"/>
+        <result property="quotaTotal" column="quota_total"/>
+        <result property="usedCount" column="used_count"/>
+        <result property="remainCount" column="remain_count"/>
+        <result property="quotaPeriod" column="quota_period"/>
+        <result property="periodStart" column="period_start"/>
+        <result property="periodEnd" column="period_end"/>
+        <result property="lastConsumeTime" column="last_consume_time"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <select id="selectLatestByUserAndType" resultMap="AiUserQuotaSnapshotResult">
+        select snapshot_id,
+               user_id,
+               quota_type,
+               quota_total,
+               used_count,
+               remain_count,
+               quota_period,
+               period_start,
+               period_end,
+               last_consume_time,
+               create_by,
+               create_time,
+               update_by,
+               update_time
+        from ai_edu_user_quota_snapshot
+        where user_id = #{userId}
+          and quota_type = #{quotaType}
+          and quota_period = 'MONTHLY'
+          and period_start &lt;= #{currentTime}
+          and period_end &gt;= #{currentTime}
+        order by snapshot_id desc limit 1
+    </select>
+
+    <insert id="insertAiUserQuotaSnapshot" useGeneratedKeys="true" keyProperty="snapshotId">
+        insert into ai_edu_user_quota_snapshot (user_id, quota_type, quota_total, used_count, remain_count,
+                                                quota_period,
+                                                period_start, period_end, last_consume_time, create_by, create_time,
+                                                update_by, update_time)
+        values (#{userId}, #{quotaType}, #{quotaTotal}, #{usedCount}, #{remainCount}, #{quotaPeriod},
+                #{periodStart}, #{periodEnd}, #{lastConsumeTime}, #{createBy}, #{createTime},
+                #{updateBy}, #{updateTime})
+    </insert>
+
+    <update id="updateSnapshotUsage">
+        update ai_edu_user_quota_snapshot
+        set used_count        = #{usedCount},
+            remain_count      = #{remainCount},
+            last_consume_time = #{lastConsumeTime},
+            update_by         = #{updateBy},
+            update_time       = #{updateTime}
+        where snapshot_id = #{snapshotId}
+    </update>
+
+    <update id="updateSnapshotTotal">
+        update ai_edu_user_quota_snapshot
+        set quota_total  = #{quotaTotal},
+            remain_count = #{remainCount},
+            update_by    = #{updateBy},
+            update_time  = #{updateTime}
+        where snapshot_id = #{snapshotId}
+    </update>
+
+    <update id="consumeQuotaAtomic">
+        update ai_edu_user_quota_snapshot
+        set used_count        = used_count + 1,
+            remain_count      = remain_count - 1,
+            last_consume_time = #{lastConsumeTime},
+            update_by         = #{updateBy},
+            update_time       = #{updateTime}
+        where snapshot_id = #{snapshotId}
+          and remain_count &gt; 0
+    </update>
+
+    <select id="selectLatestByUser" resultMap="AiUserQuotaSnapshotResult">
+        select snapshot_id,
+               user_id,
+               quota_type,
+               quota_total,
+               used_count,
+               remain_count,
+               quota_period,
+               period_start,
+               period_end,
+               last_consume_time,
+               create_by,
+               create_time,
+               update_by,
+               update_time
+        from ai_edu_user_quota_snapshot
+        where user_id = #{userId}
+          and quota_period = 'MONTHLY'
+          and period_start &lt;= #{currentTime}
+          and period_end &gt;= #{currentTime}
+        order by snapshot_id desc
+    </select>
+
+    <select id="selectAllSnapshots" parameterType="com.ruoyi.aiedu.domain.AiUserQuotaSnapshot"
+            resultMap="AiUserQuotaSnapshotResult">
+        select snapshot_id, user_id, quota_type, quota_total, used_count, remain_count,
+        quota_period, period_start, period_end, last_consume_time,
+        create_by, create_time, update_by, update_time
+        from ai_edu_user_quota_snapshot
+        <where>
+            <if test="userId != null">
+                and user_id = #{userId}
+            </if>
+            <if test="quotaType != null and quotaType != ''">
+                and quota_type = #{quotaType}
+            </if>
+        </where>
+        order by user_id asc, quota_type asc, snapshot_id desc
+    </select>
+</mapper>

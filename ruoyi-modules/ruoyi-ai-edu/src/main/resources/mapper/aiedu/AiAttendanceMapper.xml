@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiAttendanceMapper">
+    <resultMap id="AiAttendanceResult" type="com.ruoyi.aiedu.domain.AiAttendance">
+        <id property="attendanceId" column="attendance_id"/>
+        <result property="sessionId" column="session_id"/>
+        <result property="classId" column="class_id"/>
+        <result property="studentUserId" column="student_user_id"/>
+        <result property="status" column="status"/>
+        <result property="checkinTime" column="checkin_time"/>
+        <result property="source" column="source"/>
+        <result property="remark" column="remark"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <resultMap id="AiAttendanceVOResult" type="com.ruoyi.aiedu.domain.vo.AiAttendanceVO"
+               extends="AiAttendanceResult">
+        <result property="studentName" column="student_name"/>
+        <result property="studentNo" column="student_no"/>
+    </resultMap>
+
+    <sql id="selectAiAttendanceVo">
+        select a.attendance_id,
+               a.session_id,
+               a.class_id,
+               a.student_user_id,
+               a.status,
+               a.checkin_time,
+               a.source,
+               a.remark,
+               a.create_by,
+               a.create_time,
+               a.update_by,
+               a.update_time,
+               u.nick_name as student_name,
+               u.user_name as student_no
+        from ai_edu_attendance a
+                 left join sys_user u on a.student_user_id = u.user_id
+    </sql>
+
+    <select id="selectAttendanceById" resultMap="AiAttendanceVOResult">
+        <include refid="selectAiAttendanceVo"/>
+        where a.attendance_id = #{attendanceId}
+    </select>
+
+    <select id="selectBySessionAndStudent" resultMap="AiAttendanceResult">
+        select *
+        from ai_edu_attendance
+        where session_id = #{sessionId}
+          and student_user_id = #{studentUserId} limit 1
+    </select>
+
+    <!-- 批量查询会话下指定学生的出勤记录 -->
+    <select id="selectBySessionAndStudents" resultMap="AiAttendanceResult">
+        select *
+        from ai_edu_attendance
+        where session_id = #{sessionId}
+        and student_user_id in
+        <foreach collection="studentIds" item="sid" open="(" separator="," close=")">
+            #{sid}
+        </foreach>
+    </select>
+
+    <select id="selectAttendanceList" resultMap="AiAttendanceVOResult">
+        <include refid="selectAiAttendanceVo"/>
+        <where>
+            <if test="sessionId != null">
+                and a.session_id = #{sessionId}
+            </if>
+            <if test="classId != null">
+                and a.class_id = #{classId}
+            </if>
+            <if test="studentUserId != null">
+                and a.student_user_id = #{studentUserId}
+            </if>
+            <if test="status != null">
+                and a.status = #{status}
+            </if>
+            <!-- 归属范围：仅本人记录或本人所带班级的记录 -->
+            <if test="scopeUserId != null">
+                and (a.student_user_id = #{scopeUserId}
+                or a.class_id in (select class_id from ai_edu_class where teacher_user_id = #{scopeUserId}))
+            </if>
+        </where>
+        order by a.checkin_time desc
+    </select>
+
+    <select id="selectAttendanceBySession" resultMap="AiAttendanceVOResult">
+        <include refid="selectAiAttendanceVo"/>
+        where a.session_id = #{sessionId}
+        order by u.user_name
+    </select>
+
+    <select id="countBySessionAndStatus" resultType="int">
+        select count(*)
+        from ai_edu_attendance
+        where session_id = #{sessionId}
+          and status = #{status}
+    </select>
+
+    <insert id="insertAttendance" useGeneratedKeys="true" keyProperty="attendanceId">
+        insert into ai_edu_attendance (session_id, class_id, student_user_id,
+                                       status, checkin_time, source, remark,
+                                       create_by, create_time, update_by, update_time)
+        values (#{sessionId}, #{classId}, #{studentUserId},
+                #{status}, #{checkinTime}, #{source}, #{remark},
+                #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
+    </insert>
+
+    <!-- 批量插入出勤记录（一次多值 INSERT） -->
+    <insert id="insertAttendanceBatch">
+        insert into ai_edu_attendance (session_id, class_id, student_user_id,
+        status, checkin_time, source, remark,
+        create_by, create_time, update_by, update_time)
+        values
+        <foreach collection="list" item="item" separator=",">
+            (#{item.sessionId}, #{item.classId}, #{item.studentUserId},
+            #{item.status}, #{item.checkinTime}, #{item.source}, #{item.remark},
+            #{item.createBy}, #{item.createTime}, #{item.updateBy}, #{item.updateTime})
+        </foreach>
+    </insert>
+
+    <update id="updateAttendance">
+        update ai_edu_attendance
+        set status       = #{status},
+            checkin_time = #{checkinTime},
+            source       = #{source},
+            remark       = #{remark},
+            update_by    = #{updateBy},
+            update_time  = #{updateTime}
+        where attendance_id = #{attendanceId}
+    </update>
+
+    <delete id="deleteAttendanceById">
+        delete
+        from ai_edu_attendance
+        where attendance_id = #{attendanceId}
+    </delete>
+</mapper>

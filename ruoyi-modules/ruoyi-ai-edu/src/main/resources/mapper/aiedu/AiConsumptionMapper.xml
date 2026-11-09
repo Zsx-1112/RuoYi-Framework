@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiConsumptionMapper">
+    <resultMap id="AiConsumptionResult" type="com.ruoyi.aiedu.domain.AiConsumption">
+        <id property="consumptionId" column="consumption_id"/>
+        <result property="studentUserId" column="student_user_id"/>
+        <result property="classId" column="class_id"/>
+        <result property="sessionId" column="session_id"/>
+        <result property="consumedAt" column="consumed_at"/>
+        <result property="source" column="source"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+    </resultMap>
+
+    <sql id="selectAiConsumptionVo">
+        select consumption_id,
+               student_user_id,
+               class_id,
+               session_id,
+               consumed_at,
+               source,
+               create_by,
+               create_time
+        from ai_edu_consumption
+    </sql>
+
+    <select id="selectConsumptionById" resultMap="AiConsumptionResult">
+        <include refid="selectAiConsumptionVo"/>
+        where consumption_id = #{consumptionId}
+    </select>
+
+    <select id="selectConsumptionList" resultMap="AiConsumptionResult">
+        <include refid="selectAiConsumptionVo"/>
+        <where>
+            <if test="studentUserId != null">
+                and student_user_id = #{studentUserId}
+            </if>
+            <if test="classId != null">
+                and class_id = #{classId}
+            </if>
+            <if test="sessionId != null">
+                and session_id = #{sessionId}
+            </if>
+            <if test="source != null and source != ''">
+                and source = #{source}
+            </if>
+            <!-- 归属范围：仅本人记录或本人所带班级的记录 -->
+            <if test="scopeUserId != null">
+                and (student_user_id = #{scopeUserId}
+                or class_id in (select class_id from ai_edu_class where teacher_user_id = #{scopeUserId}))
+            </if>
+        </where>
+        order by consumed_at desc
+    </select>
+
+    <select id="selectByStudentAndClass" resultMap="AiConsumptionResult">
+        <include refid="selectAiConsumptionVo"/>
+        where student_user_id = #{studentUserId} and class_id = #{classId}
+        order by consumed_at desc
+    </select>
+
+    <insert id="insertConsumption" useGeneratedKeys="true" keyProperty="consumptionId">
+        insert into ai_edu_consumption (student_user_id, class_id, session_id,
+                                        consumed_at, source, create_by, create_time)
+        values (#{studentUserId}, #{classId}, #{sessionId},
+                #{consumedAt}, #{source}, #{createBy}, #{createTime})
+    </insert>
+
+    <delete id="deleteConsumptionById">
+        delete
+        from ai_edu_consumption
+        where consumption_id = #{consumptionId}
+    </delete>
+
+    <!-- 幂等预检：同一学生在同一课时上只允许扣一次 -->
+    <select id="selectByStudentAndSession" resultMap="AiConsumptionResult">
+        <include refid="selectAiConsumptionVo"/>
+        where student_user_id = #{studentUserId}
+          and session_id = #{sessionId}
+        limit 1
+    </select>
+</mapper>

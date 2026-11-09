@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.workflow.mapper.WfDefinitionMapper">
+    <resultMap id="WfDefinitionResult" type="com.ruoyi.workflow.domain.WfDefinition">
+        <id property="defId" column="def_id"/>
+        <result property="defKey" column="def_key"/>
+        <result property="engineType" column="engine_type"/>
+        <result property="categoryCode" column="category_code"/>
+        <result property="name" column="name"/>
+        <result property="defaultBusinessType" column="default_business_type"/>
+        <result property="version" column="version"/>
+        <result property="status" column="status"/>
+        <result property="sortOrder" column="sort_order"/>
+        <result property="icon" column="icon"/>
+        <result property="content" column="content"/>
+        <result property="remark" column="remark"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <sql id="selectCols">
+        def_id
+        , def_key, engine_type, category_code, name, default_business_type, version, status, sort_order, icon,
+        content, remark, create_by, create_time, update_by, update_time
+    </sql>
+
+    <select id="selectWfDefinitionByDefId" resultMap="WfDefinitionResult">
+        select
+        <include refid="selectCols"/>
+        from wf_definition where def_id = #{defId}
+    </select>
+
+    <select id="selectLatestEnabledByDefKey" resultMap="WfDefinitionResult">
+        select
+        <include refid="selectCols"/>
+        from wf_definition
+        where def_key = #{defKey} and status = '0'
+        order by version desc limit 1
+    </select>
+
+    <select id="selectMaxVersionByDefKey" resultType="int">
+        select max(version)
+        from wf_definition
+        where def_key = #{defKey}
+    </select>
+
+    <select id="selectWfDefinitionList" resultMap="WfDefinitionResult">
+        select
+        <include refid="selectCols"/>
+        from wf_definition
+        <where>
+            <if test="defKey != null and defKey != ''">
+                and def_key like concat('%', #{defKey}, '%')
+            </if>
+            <if test="name != null and name != ''">
+                and name like concat('%', #{name}, '%')
+            </if>
+            <if test="status != null and status != ''">
+                and status = #{status}
+            </if>
+            <if test="categoryCode != null and categoryCode != ''">
+                and category_code = #{categoryCode}
+            </if>
+        </where>
+        order by sort_order asc, def_id desc
+    </select>
+
+    <insert id="insertWfDefinition" useGeneratedKeys="true" keyProperty="defId">
+        insert into wf_definition (def_key, engine_type, category_code, name, default_business_type, version, status,
+                                   sort_order, icon,
+                                   content, remark, create_by, create_time)
+        values (#{defKey}, #{engineType}, #{categoryCode}, #{name}, #{defaultBusinessType}, #{version}, #{status},
+                #{sortOrder}, #{icon},
+                #{content}, #{remark}, #{createBy}, #{createTime})
+    </insert>
+
+    <update id="updateWfDefinition">
+        update wf_definition
+        <set>
+            <if test="defKey != null">
+                def_key = #{defKey},
+            </if>
+            <if test="engineType != null">
+                engine_type = #{engineType},
+            </if>
+            <if test="categoryCode != null">
+                category_code = #{categoryCode},
+            </if>
+            <if test="name != null">
+                name = #{name},
+            </if>
+            <if test="defaultBusinessType != null">
+                default_business_type = #{defaultBusinessType},
+            </if>
+            <if test="version != null">
+                version = #{version},
+            </if>
+            <if test="status != null">
+                status = #{status},
+            </if>
+            <if test="sortOrder != null">
+                sort_order = #{sortOrder},
+            </if>
+            <if test="icon != null">
+                icon = #{icon},
+            </if>
+            <if test="content != null">
+                content = #{content},
+            </if>
+            <if test="remark != null">
+                remark = #{remark},
+            </if>
+            <if test="updateBy != null">
+                update_by = #{updateBy},
+            </if>
+            update_time = #{updateTime}
+        </set>
+        where def_id = #{defId}
+    </update>
+
+    <update id="updateStatusByDefKeyExcludeDefId">
+        update wf_definition
+        set status      = #{toStatus},
+            update_by   = #{updateBy},
+            update_time = #{updateTime}
+        where def_key = #{defKey}
+          and status = #{fromStatus}
+          and def_id != #{excludeDefId}
+    </update>
+
+    <delete id="deleteNodeAssigneeByDefId">
+        delete
+        from wf_node_assignee
+        where def_id = #{defId}
+    </delete>
+
+    <insert id="insertNodeAssigneeBatch">
+        insert into wf_node_assignee (def_id, node_id, assignee_type, assignee_value, sort_order)
+        values
+        <foreach collection="rows" item="r" separator=",">
+            (#{r.defId}, #{r.nodeId}, #{r.assigneeType}, #{r.assigneeValue}, #{r.sortOrder})
+        </foreach>
+    </insert>
+
+    <delete id="deleteWfDefinitionByDefId">
+        delete
+        from wf_definition
+        where def_id = #{defId}
+    </delete>
+</mapper>
