@@ -8,7 +8,7 @@
     <artifactId>ruoyi</artifactId>
     <version>3.6.8</version>
 
-    <name>AI 教育管理平台</name>
+    <name>ruoyi</name>
     <url>https://github.com/Zsx-1112/RuoYi-Framework</url>
     <description>面向教育机构的分布式管理平台，覆盖教务排课、课时订单、作业批改、家校沟通与流程审批</description>
 
