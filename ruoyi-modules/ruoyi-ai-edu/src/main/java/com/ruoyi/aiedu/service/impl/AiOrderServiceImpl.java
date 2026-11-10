@@ -14,15 +14,20 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ruoyi.aiedu.domain.AiClass;
+import com.ruoyi.aiedu.domain.AiLessonPackage;
 import com.ruoyi.aiedu.domain.AiOrder;
+import com.ruoyi.aiedu.domain.AiOrderItemType;
 import com.ruoyi.aiedu.domain.AiOrderStatus;
 import com.ruoyi.aiedu.domain.AiPaymentRecord;
 import com.ruoyi.aiedu.domain.dto.AiOrderCreateDTO;
 import com.ruoyi.aiedu.domain.vo.AiOrderVO;
 import com.ruoyi.aiedu.domain.vo.AiPlanVO;
+import com.ruoyi.aiedu.mapper.AiClassMapper;
 import com.ruoyi.aiedu.mapper.AiOrderMapper;
 import com.ruoyi.aiedu.mapper.AiPaymentRecordMapper;
 import com.ruoyi.aiedu.service.IAiEntitlementService;
+import com.ruoyi.aiedu.service.IAiLessonPackageService;
 import com.ruoyi.aiedu.service.IAiOrderService;
 import com.ruoyi.aiedu.service.IAiPayService;
 import com.ruoyi.common.core.exception.ServiceException;
@@ -57,6 +62,12 @@ public class AiOrderServiceImpl implements IAiOrderService {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @Autowired
+    private IAiLessonPackageService lessonPackageService;
+
+    @Autowired
+    private AiClassMapper aiClassMapper;
+
     /**
      * 创建订单。
      *
@@ -68,29 +79,69 @@ public class AiOrderServiceImpl implements IAiOrderService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AiOrderVO create(Long userId, String username, AiOrderCreateDTO dto) {
-        AiPlanVO selectedPlan = resolvePlan(dto.getPlanCode(), userId);
         Date now = DateUtils.getNowDate();
         AiOrder order = new AiOrder();
         order.setOrderNo(generateOrderNo(userId, now));
         order.setUserId(userId);
-        order.setPlanId(selectedPlan.getPlanId());
-        order.setPlanCode(selectedPlan.getPlanCode());
-        order.setPlanName(selectedPlan.getName());
-        order.setAmount(selectedPlan.getPriceAmount());
         order.setOrderStatus(ORDER_STATUS_CREATED);
         order.setPayStatus(PAY_STATUS_UNPAID);
         // 不虚构 MOCK 渠道：用户没选渠道时留空，统一下单时再按可用渠道解析
         order.setPayChannel(dto.getPayChannel());
         order.setSourceScene(dto.getSourceScene());
         order.setReturnPath(dto.getReturnPath());
-        order.setSnapshotJson(writeSnapshot(selectedPlan));
         order.setCreateBy(username);
         order.setCreateTime(now);
         order.setUpdateBy(username);
         order.setUpdateTime(now);
+
+        if (AiOrderItemType.isLessonPackage(dto.getItemType())) {
+            fillLessonPackageOrder(order, dto, userId);
+        } else {
+            fillMembershipOrder(order, dto, userId);
+        }
         insertOrderWithRetry(order);
-        log.info("订单创建 userId={} orderNo={} planCode={} amount={}", userId, order.getOrderNo(), selectedPlan.getPlanCode(), selectedPlan.getPriceAmount());
+        log.info("订单创建 userId={} orderNo={} itemType={} planName={} amount={}", userId, order.getOrderNo(),
+                order.getItemType(), order.getPlanName(), order.getAmount());
         return toOrderVO(order);
+    }
+
+    /**
+     * 填充会员套餐订单。
+     */
+    private void fillMembershipOrder(AiOrder order, AiOrderCreateDTO dto, Long userId) {
+        if (dto.getPlanCode() == null || dto.getPlanCode().isBlank()) {
+            throw new ServiceException("请选择要开通的套餐");
+        }
+        AiPlanVO selectedPlan = resolvePlan(dto.getPlanCode(), userId);
+        order.setItemType(AiOrderItemType.MEMBERSHIP);
+        order.setPlanId(selectedPlan.getPlanId());
+        order.setPlanCode(selectedPlan.getPlanCode());
+        order.setPlanName(selectedPlan.getName());
+        order.setAmount(selectedPlan.getPriceAmount());
+        order.setLessonCount(0);
+        order.setSnapshotJson(writeSnapshot(selectedPlan));
+    }
+
+    /**
+     * 填充课时包订单。
+     *
+     * <p>下单时就锁定「哪个班、哪个学生的课时」：支付成功后直接按订单入账，
+     * 不再依赖当时的班级成员状态，避免学生中途退班导致钱收了课时没到账。</p>
+     */
+    private void fillLessonPackageOrder(AiOrder order, AiOrderCreateDTO dto, Long userId) {
+        Long studentUserId = dto.getStudentUserId() == null ? userId : dto.getStudentUserId();
+        AiLessonPackage lessonPackage = lessonPackageService.resolvePurchasable(
+                dto.getPackageId(), dto.getClassId(), studentUserId, userId);
+        order.setItemType(AiOrderItemType.LESSON_PACKAGE);
+        order.setPackageId(lessonPackage.getPackageId());
+        // 复用 plan_code/plan_name 承载商品编码与名称，订单列表无需再回查商品表
+        order.setPlanCode("LESSON_PACKAGE_" + lessonPackage.getPackageId());
+        order.setPlanName(lessonPackage.getPackageName());
+        order.setClassId(dto.getClassId());
+        order.setStudentUserId(studentUserId);
+        order.setLessonCount(lessonPackage.getLessonCount());
+        order.setAmount(lessonPackage.getPriceAmount());
+        order.setSnapshotJson(writeSnapshot(lessonPackage));
     }
 
     /**
@@ -144,10 +195,16 @@ public class AiOrderServiceImpl implements IAiOrderService {
             throw new ServiceException("订单已关闭，请重新下单");
         }
         Date now = DateUtils.getNowDate();
-        int durationMonths = aiEntitlementService.resolvePlanDurationMonths(order.getPlanCode());
-        // 同套餐续费从当前到期时间接续，首次开通/升级从当前时间开始
-        Date effectiveStart = aiEntitlementService.resolveEffectiveStartTime(userId, order.getPlanCode());
-        Date expireTime = DateUtils.addMonths(effectiveStart, durationMonths);
+        boolean lessonOrder = AiOrderItemType.isLessonPackage(order.getItemType());
+        int durationMonths = 0;
+        Date effectiveStart = null;
+        Date expireTime = null;
+        if (!lessonOrder) {
+            durationMonths = aiEntitlementService.resolvePlanDurationMonths(order.getPlanCode());
+            // 同套餐续费从当前到期时间接续，首次开通/升级从当前时间开始
+            effectiveStart = aiEntitlementService.resolveEffectiveStartTime(userId, order.getPlanCode());
+            expireTime = DateUtils.addMonths(effectiveStart, durationMonths);
+        }
         String tradeNo = order.getOrderNo() + "-PAY";
         int updated = aiOrderMapper.updatePaySuccessWithChannel(order.getOrderId(), "MOCK", tradeNo,
                 now, effectiveStart, expireTime, username, now);
@@ -171,7 +228,12 @@ public class AiOrderServiceImpl implements IAiOrderService {
         record.setUpdateTime(now);
         aiPaymentRecordMapper.insertAiPaymentRecord(record);
 
-        aiEntitlementService.onOrderPaid(userId, username);
+        if (lessonOrder) {
+            // 课时包：按订单入账到班级课时账户，不触碰会员额度
+            lessonPackageService.grantForPaidOrder(order);
+        } else {
+            aiEntitlementService.onOrderPaid(userId, username);
+        }
         order.setOrderStatus(ORDER_STATUS_PAID);
         order.setPayStatus(PAY_STATUS_PAID);
         order.setPaidTime(now);
@@ -311,11 +373,11 @@ public class AiOrderServiceImpl implements IAiOrderService {
     }
 
     /**
-     * 序列化套餐快照为 JSON。
+     * 序列化商品快照为 JSON（套餐或课时包）。
      */
-    private String writeSnapshot(AiPlanVO plan) {
+    private String writeSnapshot(Object product) {
         try {
-            return objectMapper.writeValueAsString(plan);
+            return objectMapper.writeValueAsString(product);
         } catch (Exception ex) {
             throw new ServiceException("订单快照写入失败");
         }
@@ -329,6 +391,12 @@ public class AiOrderServiceImpl implements IAiOrderService {
         vo.setOrderNo(order.getOrderNo());
         vo.setPlanCode(order.getPlanCode());
         vo.setPlanName(order.getPlanName());
+        vo.setItemType(order.getItemType() == null ? AiOrderItemType.MEMBERSHIP : order.getItemType());
+        vo.setPackageId(order.getPackageId());
+        vo.setClassId(order.getClassId());
+        vo.setClassName(resolveClassName(order.getClassId()));
+        vo.setStudentUserId(order.getStudentUserId());
+        vo.setLessonCount(order.getLessonCount() == null ? 0 : order.getLessonCount());
         vo.setAmount(order.getAmount());
         vo.setOrderStatus(order.getOrderStatus());
         vo.setPayStatus(order.getPayStatus());
@@ -341,5 +409,16 @@ public class AiOrderServiceImpl implements IAiOrderService {
         vo.setEffectiveEndTime(order.getEffectiveEndTime());
         vo.setCreateTime(order.getCreateTime());
         return vo;
+    }
+
+    /**
+     * 课时包订单展示用的班级名称。
+     */
+    private String resolveClassName(Long classId) {
+        if (classId == null) {
+            return null;
+        }
+        AiClass clazz = aiClassMapper.selectByClassId(classId);
+        return clazz == null ? null : clazz.getClassName();
     }
 }

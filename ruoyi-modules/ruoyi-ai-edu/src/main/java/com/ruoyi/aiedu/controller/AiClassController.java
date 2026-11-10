@@ -115,9 +115,14 @@ public class AiClassController extends BaseController {
         return success(aiClassService.joinClass(SecurityUtils.getUserId(), SecurityUtils.getUsername(), dto));
     }
 
+    /**
+     * 学生已加入的班级。
+     *
+     * @param studentUserId 可选：家长查看已绑定孩子的班级；为空则查本人
+     */
     @GetMapping("/student/class/joinedList")
-    public AjaxResult joinedClasses() {
-        return success(aiClassService.joinedClasses(SecurityUtils.getUserId()));
+    public AjaxResult joinedClasses(@RequestParam(required = false) Long studentUserId) {
+        return success(aiClassService.joinedClassesForViewer(SecurityUtils.getUserId(), studentUserId));
     }
 
     /**

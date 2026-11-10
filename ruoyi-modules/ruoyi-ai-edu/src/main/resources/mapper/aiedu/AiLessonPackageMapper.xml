@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiLessonPackageMapper">
+
+    <resultMap id="AiLessonPackageResult" type="com.ruoyi.aiedu.domain.AiLessonPackage">
+        <id property="packageId" column="package_id"/>
+        <result property="packageName" column="package_name"/>
+        <result property="lessonCount" column="lesson_count"/>
+        <result property="priceAmount" column="price_amount"/>
+        <result property="description" column="description"/>
+        <result property="status" column="status"/>
+        <result property="sortNo" column="sort_no"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <sql id="packageColumns">
+        package_id, package_name, lesson_count, price_amount, description, status, sort_no,
+        create_by, create_time, update_by, update_time
+    </sql>
+
+    <select id="selectEnabledPackages" resultMap="AiLessonPackageResult">
+        select <include refid="packageColumns"/>
+        from ai_edu_lesson_package
+        where status = '0'
+        order by sort_no asc, package_id asc
+    </select>
+
+    <select id="selectPackages" parameterType="com.ruoyi.aiedu.domain.AiLessonPackage"
+            resultMap="AiLessonPackageResult">
+        select <include refid="packageColumns"/>
+        from ai_edu_lesson_package
+        <where>
+            <if test="packageName != null and packageName != ''">
+                and package_name like concat('%', #{packageName}, '%')
+            </if>
+            <if test="status != null and status != ''">
+                and status = #{status}
+            </if>
+        </where>
+        order by sort_no asc, package_id asc
+    </select>
+
+    <select id="selectByPackageId" resultMap="AiLessonPackageResult">
+        select <include refid="packageColumns"/>
+        from ai_edu_lesson_package
+        where package_id = #{packageId}
+    </select>
+
+    <insert id="insertPackage" useGeneratedKeys="true" keyProperty="packageId">
+        insert into ai_edu_lesson_package (package_name, lesson_count, price_amount, description, status, sort_no,
+                                           create_by, create_time, update_by, update_time)
+        values (#{packageName}, #{lessonCount}, #{priceAmount}, #{description}, #{status}, #{sortNo},
+                #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
+    </insert>
+
+    <update id="updatePackage">
+        update ai_edu_lesson_package
+        <set>
+            <if test="packageName != null">package_name = #{packageName},</if>
+            <if test="lessonCount != null">lesson_count = #{lessonCount},</if>
+            <if test="priceAmount != null">price_amount = #{priceAmount},</if>
+            <if test="description != null">description = #{description},</if>
+            <if test="status != null and status != ''">status = #{status},</if>
+            <if test="sortNo != null">sort_no = #{sortNo},</if>
+            <if test="updateBy != null">update_by = #{updateBy},</if>
+            <if test="updateTime != null">update_time = #{updateTime},</if>
+        </set>
+        where package_id = #{packageId}
+    </update>
+
+    <delete id="deletePackage">
+        delete from ai_edu_lesson_package where package_id = #{packageId}
+    </delete>
+</mapper>

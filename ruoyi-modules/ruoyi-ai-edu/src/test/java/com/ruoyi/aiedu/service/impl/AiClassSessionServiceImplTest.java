@@ -90,11 +90,54 @@ class AiClassSessionServiceImplTest {
     }
 
     @Test
+    void rollingGenerationOnlyCoversOperatorOwnClasses() {
+        AiScheduleVO mine = schedule(50L, 7L, 42L);
+        AiScheduleVO other = schedule(51L, 8L, 99L);
+        when(scheduleMapper.selectAllActive()).thenReturn(java.util.List.of(mine, other));
+        when(sessionMapper.selectSessionsBySchedule(50L)).thenReturn(java.util.List.of());
+
+        service.generateRollingSessions(42L);
+
+        // 只读取并生成自己班级的排课，不会触碰他班数据
+        verify(sessionMapper, never()).selectSessionsBySchedule(51L);
+        org.mockito.ArgumentCaptor<java.util.List<com.ruoyi.aiedu.domain.AiClassSession>> captor =
+                org.mockito.ArgumentCaptor.forClass(java.util.List.class);
+        verify(sessionMapper).batchInsertSessions(captor.capture());
+        org.assertj.core.api.Assertions.assertThat(captor.getValue())
+                .isNotEmpty()
+                .allMatch(s -> Long.valueOf(7L).equals(s.getClassId()));
+    }
+
+    @Test
+    void rollingGenerationForSystemCoversAllClasses() {
+        AiScheduleVO mine = schedule(50L, 7L, 42L);
+        AiScheduleVO other = schedule(51L, 8L, 99L);
+        when(scheduleMapper.selectAllActive()).thenReturn(java.util.List.of(mine, other));
+        when(sessionMapper.selectSessionsBySchedule(50L)).thenReturn(java.util.List.of());
+        when(sessionMapper.selectSessionsBySchedule(51L)).thenReturn(java.util.List.of());
+
+        service.generateRollingSessions();
+
+        verify(sessionMapper).selectSessionsBySchedule(50L);
+        verify(sessionMapper).selectSessionsBySchedule(51L);
+    }
+
+    @Test
     void todaySessionsRejectsRequestForAnotherTeacher() {
         SecurityContextHolder.setUserId("42");
 
         assertThatThrownBy(() -> service.selectTodaySessions(99L))
                 .isInstanceOf(ServiceException.class);
+    }
+
+    private AiScheduleVO schedule(Long scheduleId, Long classId, Long teacherUserId) {
+        AiScheduleVO schedule = new AiScheduleVO();
+        schedule.setScheduleId(scheduleId);
+        schedule.setClassId(classId);
+        schedule.setTeacherUserId(teacherUserId);
+        // 今天就是上课日，保证滚动生成至少产生一节课
+        schedule.setWeekday(java.time.LocalDate.now().getDayOfWeek().getValue());
+        return schedule;
     }
 
     private AiClassSessionVO session(Long sessionId, Long classId, Long teacherUserId, String status) {

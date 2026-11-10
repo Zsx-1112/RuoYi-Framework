@@ -13,16 +13,19 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.ruoyi.aiedu.domain.AiOrder;
+import com.ruoyi.aiedu.domain.AiOrderItemType;
 import com.ruoyi.aiedu.domain.AiOrderStatus;
 import com.ruoyi.aiedu.domain.AiPaymentRecord;
 import com.ruoyi.aiedu.domain.AiRefundRecord;
 import com.ruoyi.aiedu.mapper.AiOrderMapper;
 import com.ruoyi.aiedu.mapper.AiPaymentRecordMapper;
 import com.ruoyi.aiedu.mapper.AiRefundRecordMapper;
+import com.ruoyi.aiedu.pay.AiChannelRefundResult;
 import com.ruoyi.aiedu.pay.AiPayChannelRegistry;
 import com.ruoyi.aiedu.pay.IAiPayChannel;
 import com.ruoyi.aiedu.service.IAiAdminOrderService;
 import com.ruoyi.aiedu.service.IAiEntitlementService;
+import com.ruoyi.aiedu.service.IAiLessonPackageService;
 import com.ruoyi.common.core.exception.ServiceException;
 import com.ruoyi.common.core.utils.DateUtils;
 
@@ -38,6 +41,7 @@ public class AiAdminOrderServiceImpl implements IAiAdminOrderService {
     private final AiRefundRecordMapper refundRecordMapper;
     private final AiPayChannelRegistry channelRegistry;
     private final IAiEntitlementService entitlementService;
+    private final IAiLessonPackageService lessonPackageService;
     private final TransactionTemplate transactionTemplate;
 
     public AiAdminOrderServiceImpl(AiOrderMapper aiOrderMapper,
@@ -45,12 +49,14 @@ public class AiAdminOrderServiceImpl implements IAiAdminOrderService {
                                    AiRefundRecordMapper refundRecordMapper,
                                    AiPayChannelRegistry channelRegistry,
                                    IAiEntitlementService entitlementService,
+                                   IAiLessonPackageService lessonPackageService,
                                    TransactionTemplate transactionTemplate) {
         this.aiOrderMapper = aiOrderMapper;
         this.aiPaymentRecordMapper = aiPaymentRecordMapper;
         this.refundRecordMapper = refundRecordMapper;
         this.channelRegistry = channelRegistry;
         this.entitlementService = entitlementService;
+        this.lessonPackageService = lessonPackageService;
         this.transactionTemplate = transactionTemplate;
     }
 
@@ -106,18 +112,38 @@ public class AiAdminOrderServiceImpl implements IAiAdminOrderService {
             throw new ServiceException("订单已存在退款记录（" + existing.getRefundStatus() + "），请勿重复退款");
         }
 
+        // 课时包订单：钱退出去之前先确认课时还在，否则渠道退款成功后本地扣不回课时
+        boolean lessonOrder = AiOrderItemType.isLessonPackage(order.getItemType());
+        if (lessonOrder) {
+            lessonPackageService.assertRefundable(order);
+        }
+
         AiRefundRecord record = buildProcessingRecord(order, username, existing);
         persistProcessingRecord(record, existing);
 
-        String channelRefundNo;
+        AiChannelRefundResult result;
         try {
-            channelRefundNo = requestChannelRefund(order, record);
+            result = requestChannelRefund(order, record);
         } catch (Exception ex) {
             markFailed(record, username, ex);
             throw new ServiceException("渠道退款失败：" + ex.getMessage());
         }
 
-        completeRefund(order, record, channelRefundNo, username);
+        if (!result.settled()) {
+            // 渠道只是受理（微信 PROCESSING）：订单保持已支付，等退款回调再落终态
+            Date now = DateUtils.getNowDate();
+            refundRecordMapper.updateRefundStatus(record.getRefundId(), AiRefundRecord.STATUS_PROCESSING,
+                    result.channelRefundNo(), username, now);
+            record.setRefundStatus(AiRefundRecord.STATUS_PROCESSING);
+            record.setChannelRefundNo(result.channelRefundNo());
+            record.setUpdateTime(now);
+            log.warn("退款已提交渠道，等待回调 orderNo={} amount={} channel={} refundNo={} channelRefundNo={}",
+                    orderNo, order.getAmount(), order.getPayChannel(), record.getRefundNo(),
+                    result.channelRefundNo());
+            return record;
+        }
+
+        completeRefund(order, record, result.channelRefundNo(), username);
         log.warn("订单退款完成 orderNo={} amount={} channel={} operator={}",
                 orderNo, order.getAmount(), order.getPayChannel(), username);
         return record;
@@ -126,17 +152,17 @@ public class AiAdminOrderServiceImpl implements IAiAdminOrderService {
     /**
      * 渠道退款：渠道未配置或不支持时仅 MOCK 渠道允许「本地退款」。
      */
-    private String requestChannelRefund(AiOrder order, AiRefundRecord record) {
+    private AiChannelRefundResult requestChannelRefund(AiOrder order, AiRefundRecord record) {
         IAiPayChannel channel = channelRegistry.findEnabled(order.getPayChannel());
         if (channel == null) {
             if (order.getPayChannel() != null && !"MOCK".equalsIgnoreCase(order.getPayChannel())) {
                 throw new ServiceException("支付渠道 " + order.getPayChannel() + " 当前不可用，无法自动退款");
             }
             // 模拟渠道没有真实资金流，本地退款即可
-            return record.getRefundNo();
+            return AiChannelRefundResult.settled(record.getRefundNo());
         }
         BigDecimal amount = order.getAmount() == null ? BigDecimal.ZERO : order.getAmount();
-        return channel.refund(order, record.getRefundNo(), amount, DEFAULT_REASON);
+        return channel.refundOrder(order, record.getRefundNo(), amount, DEFAULT_REASON);
     }
 
     /**
@@ -153,7 +179,18 @@ public class AiAdminOrderServiceImpl implements IAiAdminOrderService {
             }
             refundRecordMapper.updateRefundStatus(record.getRefundId(), AiRefundRecord.STATUS_SUCCESS,
                     channelRefundNo, username, now);
-            entitlementService.onOrderRefunded(order.getUserId(), username);
+            if (AiOrderItemType.isLessonPackage(order.getItemType())) {
+                try {
+                    lessonPackageService.revokeForRefundedOrder(order, username);
+                } catch (Exception ex) {
+                    // 渠道退款已经发生，订单必须落为已退款；课时回冲失败留告警供人工对账
+                    log.error("退款已完成但课时回冲失败 orderNo={} classId={} studentUserId={} lessons={} err={}",
+                            order.getOrderNo(), order.getClassId(), order.getStudentUserId(),
+                            order.getLessonCount(), ex.getMessage());
+                }
+            } else {
+                entitlementService.onOrderRefunded(order.getUserId(), username);
+            }
         });
         record.setRefundStatus(AiRefundRecord.STATUS_SUCCESS);
         record.setChannelRefundNo(channelRefundNo);

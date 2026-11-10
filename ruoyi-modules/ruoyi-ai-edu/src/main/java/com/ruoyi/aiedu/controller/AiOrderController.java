@@ -91,10 +91,12 @@ public class AiOrderController extends BaseController {
     @PostMapping("/pay")
     public AjaxResult pay(@RequestParam String orderNo,
                           @RequestParam(required = false) String channelCode,
+                          @RequestParam(required = false) String payMode,
+                          @RequestParam(required = false) String code,
                           HttpServletRequest request) {
         aiRateLimiter.enter("ai:order:pay");
         return success(aiPayService.unifiedOrder(SecurityUtils.getUserId(), orderNo, channelCode,
-                request == null ? null : request.getRemoteAddr()));
+                request == null ? null : request.getRemoteAddr(), payMode, code));
     }
 
     @Log(title = "订单管理", businessType = BusinessType.UPDATE)

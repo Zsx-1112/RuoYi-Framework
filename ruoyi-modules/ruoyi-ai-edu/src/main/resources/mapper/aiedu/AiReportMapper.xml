@@ -1,0 +1,221 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiReportMapper">
+
+    <!-- 按日：订单创建量 -->
+    <select id="selectDailyCreated" resultType="com.ruoyi.aiedu.domain.vo.AiDailyReportVO">
+        select date(create_time) as bizDate,
+               count(1)          as orderCount
+        from ai_edu_order
+        where create_time &gt;= #{start}
+          and create_time &lt; #{end}
+        group by date(create_time)
+        order by bizDate
+    </select>
+
+    <!-- 按日：支付成功（含已退款订单，退款单独统计） -->
+    <select id="selectDailyPaid" resultType="com.ruoyi.aiedu.domain.vo.AiDailyReportVO">
+        select date(paid_time) as bizDate,
+               count(1)        as paidCount,
+               coalesce(sum(amount), 0) as paidAmount,
+               sum(case when item_type = 'LESSON_PACKAGE' then 1 else 0 end) as lessonPackageCount,
+               sum(case when item_type = 'LESSON_PACKAGE' then lesson_count else 0 end) as lessonPackageLessons
+        from ai_edu_order
+        where paid_time &gt;= #{start}
+          and paid_time &lt; #{end}
+          and pay_status in ('PAID', 'REFUNDED')
+        group by date(paid_time)
+        order by bizDate
+    </select>
+
+    <!-- 按日：退款成功（退款成功时间以 update_time 为准，缺失时回退 create_time） -->
+    <select id="selectDailyRefund" resultType="com.ruoyi.aiedu.domain.vo.AiDailyReportVO">
+        select date(coalesce(update_time, create_time)) as bizDate,
+               count(1)          as refundCount,
+               coalesce(sum(refund_amount), 0) as refundAmount
+        from ai_edu_refund_record
+        where refund_status = 'SUCCESS'
+          and coalesce(update_time, create_time) &gt;= #{start}
+          and coalesce(update_time, create_time) &lt; #{end}
+        group by date(coalesce(update_time, create_time))
+        order by bizDate
+    </select>
+
+    <!-- 按渠道：支付成功 -->
+    <select id="selectChannelPaid" resultType="com.ruoyi.aiedu.domain.vo.AiChannelReportVO">
+        select coalesce(pay_channel, '') as channelCode,
+               count(1)                  as paidCount,
+               coalesce(sum(amount), 0)  as paidAmount
+        from ai_edu_order
+        where paid_time &gt;= #{start}
+          and paid_time &lt; #{end}
+          and pay_status in ('PAID', 'REFUNDED')
+        group by coalesce(pay_channel, '')
+        order by paidAmount desc
+    </select>
+
+    <!-- 按渠道：退款成功 -->
+    <select id="selectChannelRefund" resultType="com.ruoyi.aiedu.domain.vo.AiChannelReportVO">
+        select coalesce(channel_code, '') as channelCode,
+               count(1)                   as refundCount,
+               coalesce(sum(refund_amount), 0) as refundAmount
+        from ai_edu_refund_record
+        where refund_status = 'SUCCESS'
+          and coalesce(update_time, create_time) &gt;= #{start}
+          and coalesce(update_time, create_time) &lt; #{end}
+        group by coalesce(channel_code, '')
+    </select>
+
+    <!-- 班级课时台账：按班汇总在册成员的课时账户 -->
+    <select id="selectLessonLedger" resultType="com.ruoyi.aiedu.domain.vo.AiLessonLedgerVO">
+        select c.class_id                                as classId,
+               c.class_name                              as className,
+               c.teacher_user_id                         as teacherUserId,
+               count(m.student_user_id)                  as memberCount,
+               coalesce(sum(m.total_lessons), 0)         as totalLessons,
+               coalesce(sum(m.used_lessons), 0)          as usedLessons,
+               coalesce(sum(m.remain_lessons), 0)        as remainLessons
+        from ai_edu_class c
+        left join ai_edu_class_member m
+               on m.class_id = c.class_id and m.status = 1
+        where c.status = 1
+        group by c.class_id, c.class_name, c.teacher_user_id
+        order by c.class_id
+    </select>
+
+    <!-- 逐笔对账：区间内支付成功（含已退款）的订单 -->
+    <select id="selectPaidOrders" resultType="com.ruoyi.aiedu.domain.AiOrder">
+        select order_id      as orderId,
+               order_no      as orderNo,
+               user_id       as userId,
+               item_type     as itemType,
+               lesson_count  as lessonCount,
+               amount        as amount,
+               order_status  as orderStatus,
+               pay_status    as payStatus,
+               pay_channel   as payChannel,
+               paid_time     as paidTime
+        from ai_edu_order
+        where paid_time &gt;= #{start}
+          and paid_time &lt; #{end}
+          and pay_status in ('PAID', 'REFUNDED')
+        order by paid_time, order_id
+    </select>
+
+    <!-- 逐笔对账：区间内成功的支付流水 -->
+    <select id="selectSuccessPayments" resultType="com.ruoyi.aiedu.domain.AiPaymentRecord">
+        select payment_id  as paymentId,
+               order_id    as orderId,
+               order_no    as orderNo,
+               user_id     as userId,
+               channel_code as channelCode,
+               trade_no    as tradeNo,
+               pay_amount  as payAmount,
+               pay_status  as payStatus,
+               paid_time   as paidTime
+        from ai_edu_payment_record
+        where pay_status = 'SUCCESS'
+          and paid_time &gt;= #{start}
+          and paid_time &lt; #{end}
+        order by paid_time, payment_id
+    </select>
+
+    <!-- 逐笔对账：区间内成功的退款流水 -->
+    <select id="selectSuccessRefunds" resultType="com.ruoyi.aiedu.domain.AiRefundRecord">
+        select refund_id         as refundId,
+               refund_no         as refundNo,
+               order_id          as orderId,
+               order_no          as orderNo,
+               user_id           as userId,
+               channel_code      as channelCode,
+               channel_refund_no as channelRefundNo,
+               refund_amount     as refundAmount,
+               refund_status     as refundStatus,
+               refund_source     as refundSource,
+               coalesce(update_time, create_time) as updateTime
+        from ai_edu_refund_record
+        where refund_status = 'SUCCESS'
+          and coalesce(update_time, create_time) &gt;= #{start}
+          and coalesce(update_time, create_time) &lt; #{end}
+        order by coalesce(update_time, create_time), refund_id
+    </select>
+
+    <select id="selectOrdersByOrderNos" resultType="com.ruoyi.aiedu.domain.AiOrder">
+        select order_id      as orderId,
+               order_no      as orderNo,
+               user_id       as userId,
+               item_type     as itemType,
+               lesson_count  as lessonCount,
+               amount        as amount,
+               order_status  as orderStatus,
+               pay_status    as payStatus,
+               pay_channel   as payChannel,
+               paid_time     as paidTime
+        from ai_edu_order
+        where order_no in
+        <foreach collection="orderNos" item="orderNo" open="(" separator="," close=")">
+            #{orderNo}
+        </foreach>
+    </select>
+
+    <select id="selectRefundsByOrderNos" resultType="com.ruoyi.aiedu.domain.AiRefundRecord">
+        select refund_id     as refundId,
+               refund_no     as refundNo,
+               order_no      as orderNo,
+               refund_amount as refundAmount,
+               refund_status as refundStatus
+        from ai_edu_refund_record
+        where refund_status = 'SUCCESS'
+          and order_no in
+        <foreach collection="orderNos" item="orderNo" open="(" separator="," close=")">
+            #{orderNo}
+        </foreach>
+    </select>
+
+    <delete id="deleteReconDiffByDate">
+        delete from ai_edu_recon_diff where biz_date = #{bizDate}
+    </delete>
+
+    <insert id="insertReconDiff" parameterType="com.ruoyi.aiedu.domain.AiReconDiff"
+            useGeneratedKeys="true" keyProperty="diffId">
+        insert into ai_edu_recon_diff
+        (biz_date, diff_type, order_no, refund_no, order_amount, flow_amount, detail, status,
+         create_by, create_time, update_by, update_time)
+        values
+        (#{bizDate}, #{diffType}, #{orderNo}, #{refundNo}, #{orderAmount}, #{flowAmount}, #{detail}, #{status},
+         #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
+    </insert>
+
+    <select id="selectReconDiffs" resultType="com.ruoyi.aiedu.domain.AiReconDiff">
+        select diff_id      as diffId,
+               biz_date     as bizDate,
+               diff_type    as diffType,
+               order_no     as orderNo,
+               refund_no    as refundNo,
+               order_amount as orderAmount,
+               flow_amount  as flowAmount,
+               detail       as detail,
+               status       as status,
+               create_time  as createTime,
+               update_by    as updateBy,
+               update_time  as updateTime
+        from ai_edu_recon_diff
+        where biz_date = #{bizDate}
+        <if test="status != null and status != ''">
+            and status = #{status}
+        </if>
+        order by diff_id
+    </select>
+
+    <update id="ignoreReconDiff">
+        update ai_edu_recon_diff
+        set status      = 'IGNORED',
+            update_by   = #{updateBy},
+            update_time = #{updateTime}
+        where diff_id = #{diffId}
+          and status = 'OPEN'
+    </update>
+
+</mapper>

@@ -70,6 +70,13 @@ class AiOrderMapperXmlTest {
     }
 
     @Test
+    void activePaidOrderQueryOnlyConsidersMembershipOrders() {
+        // 课时包订单与会员订单同表，若这里不过滤，课时包会被当成套餐解析权益
+        String sql = statement("select", "selectLatestActivePaidOrderByUserId");
+        assertThat(sql).contains("item_type = 'MEMBERSHIP'");
+    }
+
+    @Test
     void resultMapAndSelectsIncludeChannelTradeNo() {
         // 列名写在 <result column="..."/> 的属性里，textContent 取不到，直接断言原文
         assertThat(rawXml).contains("property=\"channelTradeNo\" column=\"channel_trade_no\"");

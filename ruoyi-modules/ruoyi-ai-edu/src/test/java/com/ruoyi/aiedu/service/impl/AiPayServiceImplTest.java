@@ -3,8 +3,8 @@ package com.ruoyi.aiedu.service.impl;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -15,17 +15,23 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.ruoyi.aiedu.config.AiPayProperties;
 import com.ruoyi.aiedu.domain.AiOrder;
+import com.ruoyi.aiedu.domain.dto.AiPayCallbackDTO;
 import com.ruoyi.aiedu.domain.vo.AiPayOrderVO;
 import com.ruoyi.aiedu.mapper.AiOrderMapper;
 import com.ruoyi.aiedu.pay.AiPayChannelRegistry;
+import com.ruoyi.aiedu.pay.AiPayContext;
+import com.ruoyi.aiedu.pay.AiPayQueryResult;
 import com.ruoyi.aiedu.pay.IAiPayChannel;
 import com.ruoyi.aiedu.pay.PayChannelOption;
+import com.ruoyi.aiedu.pay.wechat.WechatOpenIdService;
+import com.ruoyi.aiedu.service.IAiPayCallbackService;
 import com.ruoyi.common.core.exception.ServiceException;
 import com.ruoyi.common.core.utils.DateUtils;
 
@@ -46,6 +52,12 @@ class AiPayServiceImplTest {
 
     @Mock
     private IAiPayChannel channel;
+
+    @Mock
+    private WechatOpenIdService wechatOpenIdService;
+
+    @Mock
+    private IAiPayCallbackService payCallbackService;
 
     @InjectMocks
     private AiPayServiceImpl service;
@@ -87,7 +99,7 @@ class AiPayServiceImplTest {
         when(payProperties.getOrderTimeoutMinutes()).thenReturn(30L);
         when(channelRegistry.resolveChannelCode("wx", "MOCK")).thenReturn("wx");
         when(channelRegistry.requireEnabled("wx")).thenReturn(channel);
-        when(channel.createOrder(eq(order), eq("127.0.0.1"), any(Date.class))).thenReturn(buildPayVo("wx"));
+        when(channel.createOrder(eq(order), any(AiPayContext.class))).thenReturn(buildPayVo("wx"));
 
         AiPayOrderVO vo = service.unifiedOrder(1L, "AIE1", "wx", "127.0.0.1");
 
@@ -104,7 +116,7 @@ class AiPayServiceImplTest {
         when(payProperties.getOrderTimeoutMinutes()).thenReturn(30L);
         when(channelRegistry.resolveChannelCode(null, "wx")).thenReturn("wx");
         when(channelRegistry.requireEnabled("wx")).thenReturn(channel);
-        when(channel.createOrder(eq(order), isNull(), any(Date.class))).thenReturn(buildPayVo("wx"));
+        when(channel.createOrder(eq(order), any(AiPayContext.class))).thenReturn(buildPayVo("wx"));
 
         service.unifiedOrder(1L, "AIE1", null, null);
 
@@ -144,6 +156,40 @@ class AiPayServiceImplTest {
         service.closeChannelOrder(order);
 
         verify(channel, never()).closeOrder(any());
+    }
+
+    @Test
+    void syncPendingPaymentsFeedsPaidChannelOrderThroughVerifiedCallback() {
+        AiOrder order = buildOrder("CREATED", "UNPAID");
+        order.setPayChannel("WECHAT");
+        when(payProperties.getOrderTimeoutMinutes()).thenReturn(30L);
+        when(orderMapper.selectSyncableOrders(any(), any(), anyInt())).thenReturn(List.of(order));
+        when(channelRegistry.findEnabled("WECHAT")).thenReturn(channel);
+        when(channel.query(order)).thenReturn(
+                new AiPayQueryResult(AiPayQueryResult.STATE_SUCCESS, "4200001", new BigDecimal("30.00")));
+
+        int fixed = service.syncPendingPayments();
+
+        assertThat(fixed).isEqualTo(1);
+        ArgumentCaptor<AiPayCallbackDTO> captor = ArgumentCaptor.forClass(AiPayCallbackDTO.class);
+        verify(payCallbackService).handleVerified(captor.capture());
+        assertThat(captor.getValue().getOrderNo()).isEqualTo("AIE1");
+        assertThat(captor.getValue().getPayStatus()).isEqualTo("SUCCESS");
+        assertThat(captor.getValue().getTradeNo()).isEqualTo("4200001");
+        assertThat(captor.getValue().getPayAmount()).isEqualByComparingTo("30.00");
+    }
+
+    @Test
+    void syncPendingPaymentsSkipsOrderStillUnpaidAtChannel() {
+        AiOrder order = buildOrder("CREATED", "UNPAID");
+        order.setPayChannel("WECHAT");
+        when(payProperties.getOrderTimeoutMinutes()).thenReturn(30L);
+        when(orderMapper.selectSyncableOrders(any(), any(), anyInt())).thenReturn(List.of(order));
+        when(channelRegistry.findEnabled("WECHAT")).thenReturn(channel);
+        when(channel.query(order)).thenReturn(new AiPayQueryResult("NOTPAY", null, null));
+
+        assertThat(service.syncPendingPayments()).isZero();
+        verify(payCallbackService, never()).handleVerified(any());
     }
 
     private AiPayOrderVO buildPayVo(String channelCode) {

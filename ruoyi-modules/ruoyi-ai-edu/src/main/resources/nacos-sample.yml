@@ -13,34 +13,43 @@ aiedu:
     mock-enabled: false
     # 未支付订单超时关单时限（分钟），定时任务每 5 分钟扫描一次
     order-timeout-minutes: 30
-    # 渠道回调地址：需公网可达，指向网关的 /ai-edu/pay/callback
-    notify-url: https://edu.example.com/ai-edu/pay/callback
-    channel-secret:
-      wx: your-wechat-secret
-      alipay: your-alipay-secret
+    # 渠道回调地址：需公网可达；自定义 HTTP 渠道用 /ai-edu/pay/callback，
+    # 微信 v3 用 /ai-edu/pay/callback/wechat
+    notify-url: https://edu.example.com/ai-edu/pay/callback/wechat
+    # 自定义 HTTP 渠道的 HMAC 密钥；微信 v3 直连不使用
+    channel-secret: { }
     callback-ip-whitelist:
       # 支持单 IP 与 IPv4 网段两种写法，两者可同时配置；不支持 hostname 与 IPv6 网段
       - 127.0.0.1
       - 10.0.0.0/8
-    # 渠道对接：未配置的渠道不会出现在支付方式里
-    # 生产环境（prod/production/master）缺少 channel-secret 或 IP 白名单会直接启动失败
+    # 渠道对接：enabled 为 false 的渠道不会出现在支付方式里
+    # 微信 v3 回调靠 RSA 验签，不需要 IP 白名单；只有自定义 HTTP 渠道才要求白名单
     channels:
-      wx:
+      WECHAT:
+        type: WECHAT
         enabled: true
         name: 微信支付
-        pay-mode: PREPAY        # 小程序用 PREPAY，H5 用 REDIRECT
-        create-url: https://pay-gateway.example.com/wx/unified-order
-        close-url: https://pay-gateway.example.com/wx/close-order
-        refund-url: https://pay-gateway.example.com/wx/refund
-        merchant-id: your-mch-id
-      alipay:
-        enabled: true
-        name: 支付宝
-        pay-mode: REDIRECT
-        create-url: https://pay-gateway.example.com/alipay/unified-order
-        close-url: https://pay-gateway.example.com/alipay/close-order
-        refund-url: https://pay-gateway.example.com/alipay/refund
-        merchant-id: your-alipay-app-id
+        app-id: wx0000000000000000          # 小程序 AppID
+        app-secret: your-miniapp-app-secret # 仅用于 wx.login code 换 openid
+        merchant-id: '1900000000'           # 商户号
+        serial-no: YOUR_MERCHANT_CERT_SERIAL_NO
+        private-key-path: /opt/pay/apiclient_key.pem
+        # private-key: |                     # 也可直接注入 PEM（优先于路径）
+        #   -----BEGIN PRIVATE KEY-----
+        #   ...
+        #   -----END PRIVATE KEY-----
+        api-v3-key: 32位APIv3密钥abcdefghijklmnop
+        platform-cert-path: ''              # 留空则自动下载微信支付平台证书
+        notify-url: ''                      # 留空则用全局 notify-url
+      # 自定义 HTTP 支付网关（HMAC 契约），按需启用
+      # wx:
+      #   enabled: false
+      #   name: 微信支付
+      #   pay-mode: PREPAY
+      #   create-url: https://pay-gateway.example.com/wx/unified-order
+      #   close-url: https://pay-gateway.example.com/wx/close-order
+      #   refund-url: https://pay-gateway.example.com/wx/refund
+      #   merchant-id: your-mch-id
   frontend:
     site-url: https://edu.example.com
   sentinel:

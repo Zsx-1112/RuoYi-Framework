@@ -13,6 +13,7 @@ import org.springframework.util.StringUtils;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ruoyi.aiedu.config.AiPayProperties;
+import com.ruoyi.aiedu.pay.wechat.WechatPayChannel;
 import com.ruoyi.common.core.exception.ServiceException;
 
 /**
@@ -39,6 +40,13 @@ public class AiPayChannelRegistry {
             }
             if (MockPayChannel.CHANNEL_CODE.equalsIgnoreCase(code)) {
                 // MOCK 由 mock-enabled 单独控制，不能被 channels 配置覆盖
+                return;
+            }
+            if (config.isWechat()) {
+                if (!StringUtils.hasText(config.getNotifyUrl())) {
+                    config.setNotifyUrl(payProperties.getNotifyUrl());
+                }
+                map.put(code, new WechatPayChannel(code, config, objectMapper, null));
                 return;
             }
             map.put(code, new HttpPayChannel(code, config, payProperties, objectMapper));
@@ -86,6 +94,20 @@ public class AiPayChannelRegistry {
     public IAiPayChannel findEnabled(String channelCode) {
         IAiPayChannel channel = channelCode == null ? null : channels.get(channelCode);
         return channel != null && channel.isEnabled() ? channel : null;
+    }
+
+    /**
+     * 取第一个可用的微信支付渠道（回调验签用）。
+     *
+     * @return 微信渠道，未启用时返回 null
+     */
+    public WechatPayChannel wechatChannel() {
+        for (IAiPayChannel channel : channels.values()) {
+            if (channel instanceof WechatPayChannel wechat && wechat.isEnabled()) {
+                return wechat;
+            }
+        }
+        return null;
     }
 
     /**

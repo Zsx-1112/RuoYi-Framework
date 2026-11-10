@@ -183,4 +183,21 @@
           and total_lessons + #{changeLessons} &gt;= used_lessons
           and remain_lessons + #{changeLessons} &gt;= 0
     </update>
+
+    <!--
+      交易驱动的课时调整：不校验 status，只保留余额约束。
+      学生下单后支付前退班时，已收的钱必须换成课时落在他的成员记录上，
+      否则只能人工补账；退班期间充入的课时在重新入班后照常可用。
+    -->
+    <update id="tradeAdjustAtomic">
+        update ai_edu_class_member
+        set total_lessons  = total_lessons + #{changeLessons},
+            remain_lessons = remain_lessons + #{changeLessons},
+            update_by      = #{updateBy},
+            update_time    = now()
+        where class_id = #{classId}
+          and student_user_id = #{studentUserId}
+          and total_lessons + #{changeLessons} &gt;= used_lessons
+          and remain_lessons + #{changeLessons} &gt;= 0
+    </update>
 </mapper>

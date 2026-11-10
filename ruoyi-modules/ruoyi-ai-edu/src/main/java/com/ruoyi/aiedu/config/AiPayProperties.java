@@ -130,16 +130,25 @@ public class AiPayProperties {
             log.warn("Mock 支付已开启，仅限开发/测试环境使用！生产环境必须设置为 false");
         }
         if (!mockEnabled) {
-            boolean hasSecret = channelSecret.values().stream().anyMatch(StringUtils::hasText);
-            if (!hasSecret) {
-                failOrWarn(prod, "未配置任何支付渠道密钥 aiedu.pay.channel-secret，支付回调将全部验签失败");
-            }
-            if (callbackIpWhitelist.isEmpty()) {
-                failOrWarn(prod, "未配置支付回调 IP 白名单 aiedu.pay.callback-ip-whitelist，支付回调将被拒绝");
+            // 只接了微信 v3 直连时，既不需要 HMAC 密钥也不需要 IP 白名单（回调靠 RSA 验签）
+            boolean wechatOnly = !channels.isEmpty() && channels.values().stream()
+                    .allMatch(channel -> channel != null && channel.isWechat());
+            if (!wechatOnly) {
+                boolean hasSecret = channelSecret.values().stream().anyMatch(StringUtils::hasText);
+                if (!hasSecret) {
+                    failOrWarn(prod, "未配置任何支付渠道密钥 aiedu.pay.channel-secret，支付回调将全部验签失败");
+                }
+                if (callbackIpWhitelist.isEmpty()) {
+                    failOrWarn(prod, "未配置支付回调 IP 白名单 aiedu.pay.callback-ip-whitelist，支付回调将被拒绝");
+                }
             }
         }
         channels.forEach((code, channel) -> {
             if (channel == null || !channel.isEnabled()) {
+                return;
+            }
+            if (channel.isWechat()) {
+                validateWechat(prod, code, channel);
                 return;
             }
             if (!StringUtils.hasText(channel.getCreateUrl())) {
@@ -175,6 +184,40 @@ public class AiPayProperties {
         return false;
     }
 
+    /**
+     * 微信支付 v3 参数校验。
+     *
+     * @param prod    是否生产环境
+     * @param code    渠道编码
+     * @param channel 渠道配置
+     */
+    private void validateWechat(boolean prod, String code, Channel channel) {
+        String prefix = "微信支付渠道 " + code + " ";
+        if (!StringUtils.hasText(channel.getAppId())) {
+            failOrWarn(prod, prefix + "未配置 app-id，JSAPI 下单不可用");
+        }
+        if (!StringUtils.hasText(channel.getMerchantId())) {
+            failOrWarn(prod, prefix + "未配置 merchant-id");
+        }
+        if (!StringUtils.hasText(channel.getSerialNo())) {
+            failOrWarn(prod, prefix + "未配置 serial-no（商户证书序列号），请求将无法验签");
+        }
+        if (!StringUtils.hasText(channel.getPrivateKey())
+                && !StringUtils.hasText(channel.getPrivateKeyPath())) {
+            failOrWarn(prod, prefix + "未配置商户私钥 private-key / private-key-path");
+        }
+        String apiV3Key = channel.getApiV3Key();
+        if (!StringUtils.hasText(apiV3Key)) {
+            failOrWarn(prod, prefix + "未配置 api-v3-key，支付回调无法解密");
+        } else if (apiV3Key.length() != 32) {
+            failOrWarn(prod, prefix + "api-v3-key 必须为 32 位");
+        }
+        String notify = StringUtils.hasText(channel.getNotifyUrl()) ? channel.getNotifyUrl() : notifyUrl;
+        if (!StringUtils.hasText(notify)) {
+            failOrWarn(prod, prefix + "未配置 notify-url，渠道无法回调支付结果");
+        }
+    }
+
     private void failOrWarn(boolean prod, String message) {
         if (prod) {
             throw new IllegalStateException("支付配置不完整：" + message);
@@ -186,6 +229,8 @@ public class AiPayProperties {
      * 单个支付渠道的对接参数。
      */
     public static class Channel {
+        /** 对接类型：HTTP（自定义 JSON 契约）/ WECHAT（微信支付 v3 直连） */
+        private String type = "HTTP";
         /** 是否启用 */
         private boolean enabled = true;
         /** 展示名称 */
@@ -200,6 +245,135 @@ public class AiPayProperties {
         private String refundUrl = "";
         /** 渠道商户号 */
         private String merchantId = "";
+
+        // ==================== 微信支付 v3 专用参数 ====================
+        /** 公众号/小程序 AppID（JSAPI 下单必填） */
+        private String appId = "";
+        /** 小程序 AppSecret（用 wx.login 的 code 换 openid 时必填） */
+        private String appSecret = "";
+        /** 商户 API 证书序列号 */
+        private String serialNo = "";
+        /** 商户 API 私钥文件路径（apiclient_key.pem） */
+        private String privateKeyPath = "";
+        /** 商户 API 私钥 PEM 文本（优先级高于 privateKeyPath，便于用环境变量注入） */
+        private String privateKey = "";
+        /** APIv3 密钥（32 位，用于回调报文解密） */
+        private String apiV3Key = "";
+        /** 微信支付平台证书路径（可选，留空则调用 /v3/certificates 自动下载并缓存） */
+        private String platformCertPath = "";
+        /** 微信支付平台公钥路径（公钥模式商户使用，与 platformCertPath 二选一） */
+        private String platformPublicKeyPath = "";
+        /** 微信支付平台公钥 PEM 文本（优先级高于 platformPublicKeyPath） */
+        private String platformPublicKey = "";
+
+        public String getPlatformPublicKey() {
+            return platformPublicKey;
+        }
+
+        public void setPlatformPublicKey(String platformPublicKey) {
+            this.platformPublicKey = platformPublicKey;
+        }
+        /** 本渠道专用的回调地址，留空则用全局 aiedu.pay.notify-url */
+        private String notifyUrl = "";
+        /** 微信支付 API 地址（测试/联调时可指向自建 mock） */
+        private String baseUrl = "https://api.mch.weixin.qq.com";
+
+        public String getBaseUrl() {
+            return baseUrl;
+        }
+
+        public void setBaseUrl(String baseUrl) {
+            this.baseUrl = baseUrl;
+        }
+
+        /**
+         * 是否为微信支付 v3 直连渠道。
+         *
+         * @return true 为微信
+         */
+        public boolean isWechat() {
+            return "WECHAT".equalsIgnoreCase(type);
+        }
+
+        public String getType() {
+            return type;
+        }
+
+        public void setType(String type) {
+            this.type = type;
+        }
+
+        public String getAppId() {
+            return appId;
+        }
+
+        public void setAppId(String appId) {
+            this.appId = appId;
+        }
+
+        public String getAppSecret() {
+            return appSecret;
+        }
+
+        public void setAppSecret(String appSecret) {
+            this.appSecret = appSecret;
+        }
+
+        public String getSerialNo() {
+            return serialNo;
+        }
+
+        public void setSerialNo(String serialNo) {
+            this.serialNo = serialNo;
+        }
+
+        public String getPrivateKeyPath() {
+            return privateKeyPath;
+        }
+
+        public void setPrivateKeyPath(String privateKeyPath) {
+            this.privateKeyPath = privateKeyPath;
+        }
+
+        public String getPrivateKey() {
+            return privateKey;
+        }
+
+        public void setPrivateKey(String privateKey) {
+            this.privateKey = privateKey;
+        }
+
+        public String getApiV3Key() {
+            return apiV3Key;
+        }
+
+        public void setApiV3Key(String apiV3Key) {
+            this.apiV3Key = apiV3Key;
+        }
+
+        public String getPlatformCertPath() {
+            return platformCertPath;
+        }
+
+        public void setPlatformCertPath(String platformCertPath) {
+            this.platformCertPath = platformCertPath;
+        }
+
+        public String getPlatformPublicKeyPath() {
+            return platformPublicKeyPath;
+        }
+
+        public void setPlatformPublicKeyPath(String platformPublicKeyPath) {
+            this.platformPublicKeyPath = platformPublicKeyPath;
+        }
+
+        public String getNotifyUrl() {
+            return notifyUrl;
+        }
+
+        public void setNotifyUrl(String notifyUrl) {
+            this.notifyUrl = notifyUrl;
+        }
 
         public boolean isEnabled() {
             return enabled;

@@ -36,6 +36,10 @@ aiedu:
     mock-enabled: false
     channel-secret: { }
     timestamp-tolerance: 300
+    # 主动查单兜底：回调丢失时把渠道已支付的待支付订单补回来
+    sync-enabled: '${AIEDU_PAY_SYNC_ENABLED:true}'
+    sync-interval-ms: '${AIEDU_PAY_SYNC_INTERVAL_MS:120000}'
+    sync-initial-delay-ms: '${AIEDU_PAY_SYNC_INITIAL_DELAY_MS:60000}'
   attendance:
     # 超过开课时间该分钟数仍未签到，记为迟到
     late-minutes: '${AIEDU_ATTENDANCE_LATE_MINUTES:10}'
@@ -52,6 +56,10 @@ aiedu:
     # 学情预警定时扫描（默认每天凌晨 2 点）
     scan-enabled: '${AIEDU_WARNING_SCAN_ENABLED:true}'
     scan-cron: '${AIEDU_WARNING_SCAN_CRON:0 0 2 * * ?}'
+  recon:
+    # 每日订单对账（默认每天 03:30 核对昨天的订单/支付/退款流水）
+    enabled: '${AIEDU_RECON_ENABLED:true}'
+    cron: '${AIEDU_RECON_CRON:0 30 3 * * ?}'
   frontend:
     site-url: https://edu.example.com
     join-path: /ai-edu/student/join

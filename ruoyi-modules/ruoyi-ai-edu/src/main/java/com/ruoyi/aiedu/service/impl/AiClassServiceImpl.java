@@ -20,6 +20,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import com.ruoyi.aiedu.domain.AiClass;
 import com.ruoyi.aiedu.domain.AiClassMember;
+import com.ruoyi.aiedu.domain.AiParentStudent;
 import com.ruoyi.aiedu.domain.dto.AiClassCreateDTO;
 import com.ruoyi.aiedu.domain.dto.AiClassJoinDTO;
 import com.ruoyi.aiedu.domain.dto.AiClassUpdateDTO;
@@ -29,10 +30,12 @@ import com.ruoyi.aiedu.mapper.AiAssignmentMapper;
 import com.ruoyi.aiedu.mapper.AiClassMapper;
 import com.ruoyi.aiedu.mapper.AiClassMemberMapper;
 import com.ruoyi.aiedu.mapper.AiClassSessionMapper;
+import com.ruoyi.aiedu.mapper.AiParentStudentMapper;
 import com.ruoyi.aiedu.mapper.AiScheduleMapper;
 import com.ruoyi.aiedu.service.IAiClassService;
 import com.ruoyi.aiedu.service.IAiInviteCodeService;
 import com.ruoyi.aiedu.service.IAiTeacherNotifyService;
+import com.ruoyi.common.core.constant.UserConstants;
 import com.ruoyi.common.core.exception.ServiceException;
 import com.ruoyi.common.core.utils.DateUtils;
 import com.ruoyi.common.redis.service.RedisService;
@@ -93,6 +96,9 @@ public class AiClassServiceImpl implements IAiClassService {
     @Autowired
     private IAiTeacherNotifyService notifyService;
 
+    @Autowired
+    private AiParentStudentMapper aiParentStudentMapper;
+
     /**
      * 创建班级。
      *
@@ -104,6 +110,11 @@ public class AiClassServiceImpl implements IAiClassService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AiClassVO createClass(Long teacherUserId, String username, AiClassCreateDTO dto) {
+        // 权限收敛：学生账号不能在系统内再开班级，避免通过建班把学生账号提升为教师
+        if (!UserConstants.isAdmin(teacherUserId)
+                && !aiClassMemberMapper.selectActiveByStudentUserId(teacherUserId).isEmpty()) {
+            throw new ServiceException("学生账号不能创建班级");
+        }
         Date now = DateUtils.getNowDate();
         AiClass entity = new AiClass();
         entity.setTeacherUserId(teacherUserId);
@@ -270,6 +281,12 @@ public class AiClassServiceImpl implements IAiClassService {
     public AiClassVO joinClass(Long studentUserId, String username, AiClassJoinDTO dto) {
         log.info("[joinClass] enter studentUserId={} username={} inviteCode={}",
                 studentUserId, username, dto == null ? null : dto.getInviteCode());
+        // 权限收敛：家长账号走家长端，不作为学生入班，避免家长借邀请码读取班级教学内容
+        if (!UserConstants.isAdmin(studentUserId)
+                && !aiParentStudentMapper.selectByParent(studentUserId).isEmpty()) {
+            log.warn("[joinClass] reject: 家长账号不能入班 studentUserId={}", studentUserId);
+            throw new ServiceException("家长账号不能加入班级，请使用孩子的账号");
+        }
         AiClass entity = aiClassMapper.selectByInviteCode(dto.getInviteCode());
         if (entity == null) {
             log.warn("[joinClass] reject: inviteCode 不存在 inviteCode={}", dto.getInviteCode());
@@ -395,6 +412,21 @@ public class AiClassServiceImpl implements IAiClassService {
             result.add(vo);
         }
         return result;
+    }
+
+    /**
+     * 查看某学生的班级列表：本人直接放行，他人必须是已生效的家长绑定。
+     */
+    @Override
+    public List<AiClassVO> joinedClassesForViewer(Long viewerUserId, Long studentUserId) {
+        if (studentUserId == null || studentUserId.equals(viewerUserId)) {
+            return joinedClasses(viewerUserId);
+        }
+        AiParentStudent relation = aiParentStudentMapper.selectByParentAndStudent(viewerUserId, studentUserId);
+        if (relation == null) {
+            throw new ServiceException("只能查看本人或已绑定的孩子的课时");
+        }
+        return joinedClasses(studentUserId);
     }
 
     /**

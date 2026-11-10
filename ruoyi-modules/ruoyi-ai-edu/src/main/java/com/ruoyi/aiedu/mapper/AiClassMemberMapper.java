@@ -76,4 +76,22 @@ public interface AiClassMemberMapper {
                            @Param("studentUserId") Long studentUserId,
                            @Param("changeLessons") Integer changeLessons,
                            @Param("updateBy") String updateBy);
+
+    /**
+     * 交易驱动的课时调整（购课入账 / 退款回冲）。
+     *
+     * <p>与 {@link #adjustLessonAtomic} 的差别：不要求成员仍在班（status=1）。
+     * 学生下单后、支付前退出班级时，钱已经收了，课时必须如实落在他的账户上，
+     * 否则只能人工补账；余额约束仍然保留，防止扣成负数。</p>
+     *
+     * @param classId       班级ID
+     * @param studentUserId 学生ID
+     * @param changeLessons 变更课时
+     * @param updateBy      操作人
+     * @return 影响行数，0 表示成员记录不存在或余额不足
+     */
+    int tradeAdjustAtomic(@Param("classId") Long classId,
+                          @Param("studentUserId") Long studentUserId,
+                          @Param("changeLessons") Integer changeLessons,
+                          @Param("updateBy") String updateBy);
 }

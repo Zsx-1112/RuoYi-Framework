@@ -244,14 +244,25 @@ public class AiClassSessionServiceImpl implements IAiClassSessionService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public int generateRollingSessions() {
+        return generateRollingSessions(null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int generateRollingSessions(Long operatorUserId) {
         List<com.ruoyi.aiedu.domain.vo.AiScheduleVO> schedules = scheduleMapper.selectAllActive();
         if (schedules == null || schedules.isEmpty()) {
             return 0;
         }
+        boolean generateAll = operatorUserId == null || isAdmin(operatorUserId);
         LocalDate start = LocalDate.now();
         LocalDate end = start.plusDays(Math.max(generateDays, 1));
         int total = 0;
         for (AiSchedule schedule : schedules) {
+            // 权限收敛：教师只生成自己所带班级的课时
+            if (!generateAll && !operatorUserId.equals(schedule.getTeacherUserId())) {
+                continue;
+            }
             try {
                 total += generateForSchedule(schedule, start, end);
             } catch (Exception e) {

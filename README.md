@@ -518,8 +518,8 @@ Nacos 中 `ruoyi-file-dev.yml` 配置 `path: D:/ruoyi/uploadPath`，
 ### 12. AI 与支付功能默认关闭
 
 - `aiedu.ai.enabled` 默认 `false`。必须在 Nacos 中配好 `aiedu.ai.apiKey` 后再开启，否则接口返回降级结果：备课与作文的响应里 `degraded=true`，前端据此提示「模板兜底 / 规则评分」，不会把兜底文案当成模型产出。模板见 `ruoyi-modules/ruoyi-ai-edu/src/main/resources/nacos-sample.yml`。
-- `aiedu.pay.callback-ip-whitelist` **未配置时会拒绝全部支付回调请求**。支持单 IP 与 IPv4 网段（如 `10.0.0.0/8`）。仅当 `server.forward-headers-strategy=native` 时才采信 `X-Forwarded-For` / `X-Real-IP`，否则只用 TCP 层地址，避免伪造头绕过白名单。
-- 支付回调地址 `/ai-edu/pay/callback` 必须加入网关 `security.ignore.whites`，否则网关会先做鉴权导致渠道回调全部 401。
+- 自定义 HTTP 渠道的 `aiedu.pay.callback-ip-whitelist` **未配置时会拒绝全部回调请求**。支持单 IP 与 IPv4 网段（如 `10.0.0.0/8`）。仅当 `server.forward-headers-strategy=native` 时才采信 `X-Forwarded-For` / `X-Real-IP`，否则只用 TCP 层地址，避免伪造头绕过白名单。微信 v3 直连不走 IP 白名单（回调靠 RSA 验签）。
+- 回调地址必须加入网关 `security.ignore.whites`，否则网关会先做鉴权导致渠道回调全部 401：自定义 HTTP 渠道用 `/ai-edu/pay/callback`，微信 v3 用 `/ai-edu/pay/callback/wechat`（白名单已写成 `/ai-edu/pay/callback/**`）。
 
 ### 12.1 交易闭环行为
 
@@ -531,6 +531,105 @@ Nacos 中 `ruoyi-file-dev.yml` 配置 `path: D:/ruoyi/uploadPath`，
 | 续费叠加 | 同套餐续费 `effective_start = 原到期时间`，`effective_end = 原到期 + 周期`；首次开通或切换套餐从当前时间开始 |
 | 退款 | 仅 `PAID` 订单可退；先落 `ai_edu_refund_record`（PROCESSING）→ 调渠道 → 成功后订单置 REFUNDED 并按仍在生效的订单重算权益；渠道失败流水置 FAILED、订单保持已支付 |
 | 配置校验 | 生产环境（`prod`/`production`/`master`）开启 Mock 支付、缺少渠道密钥或回调白名单时**直接启动失败** |
+
+### 12.2 课时包闭环
+
+课时与会员额度是两条独立账：课时记在 `ai_edu_class_member`（按班），额度记在 `ai_edu_user_quota_snapshot`（按用户）。
+
+| 环节 | 行为 |
+|:---|:---|
+| 商品 | `ai_edu_lesson_package`（名称/课时数/售价/上下架/排序），后台「课时包管理」维护，用户端 `GET /ai-edu/lesson/package/list` 只返回上架商品 |
+| 下单 | `POST /ai-edu/order/create` 传 `itemType=LESSON_PACKAGE + packageId + classId`，`studentUserId` 缺省为下单人；家长代买时必须是已生效的绑定关系，且学生在该班在册 |
+| 支付成功 | 订单 `item_type=LESSON_PACKAGE` 不入会员权益分支，改为按订单把课时充入该班课时账户（流水类型 `PURCHASE`）；订单 `effective_*` 为空，会员套餐解析查询已过滤 `item_type='MEMBERSHIP'` |
+| 退款 | 先校验该班剩余课时 ≥ 本单课时（课时已消耗则拒绝整单退款），渠道退款成功后在事务内回冲课时（流水类型 `REFUND`）；渠道侧发起的退款不受此限制，回冲失败只告警供人工对账 |
+| 入账容错 | 学生下单后、支付前退班时，课时仍会落在其成员记录上（`tradeAdjustAtomic` 不校验 status），重新入班后余额继续可用 |
+
+### 12.3 权限边界（ai-edu）
+
+系统只有「超级管理员（`user_id=1`）」一个真实角色，普通角色同时持有教师/学生/家长菜单。
+因此**后台管理接口用权限码/角色拦截，教学与个人接口用「归属校验」拦截**：
+
+| 接口类型 | 判定方式 | 覆盖范围 |
+|:---|:---|:---|
+| 后台管理 | `@RequiresPermissions("aiedu:*")`；学期增删改用 `@RequiresRoles("admin")` | 套餐、订单退款、用户额度、课时包管理、课时调整 |
+| 教师-班级 | service 内比对 `class.teacher_user_id == 当前用户` | 班级详情/成员/学情/邀请码、排课、考勤手工录入、作业发布/批改、预警规则、通知草稿与发布 |
+| 学生-本人 | SQL 条件绑定 `user_id = 当前用户` 或校验在班成员 | 作业提交、课表/签到、课时消耗、订单、AI 记录 |
+| 家长-孩子 | `ai_edu_parent_student` 中 `status=1` 的绑定关系 | 孩子课时/考勤/作业概览、代买课时包、反馈 |
+
+本次收敛的边界：
+
+- 反馈：`GET /feedback/class/{classId}` 仅管理员与该班教师；`GET /feedback/{id}` 仅管理员、该班教师、提交人本人。家长只走 `/feedback/parent/{本人ID}`。
+- 班级：学生账号不能创建班级；家长账号不能以学生身份入班（避免借邀请码读取班级教学内容）。
+- 课时生成：`POST /session/generate-all` 管理员生成全部排课，教师只生成本人班级的课时。
+- 越权返回：权限码/角色校验失败返回 **HTTP 403**（响应体 `code=403`），不再以 200 承载。
+
+### 12.4 运营与对账
+
+交易链的最后一环：把订单、支付流水、退款流水按日对齐，差异只**发现**不自动改单。
+
+| 能力 | 口径 / 接口 |
+|:---|:---|
+| 营收报表 | `GET /ai-edu/admin/report/summary?startDate&endDate`：区间合计、每日明细、渠道拆分；营收 = 当日 `paid_time` 命中且 `pay_status in (PAID, REFUNDED)` 的订单金额，退款 = 当日 `refund_status=SUCCESS` 的退款金额，净收入 = 营收 − 退款 |
+| 课时台账 | `GET /ai-edu/admin/report/ledger`：按班汇总在册成员的累计 / 已消耗 / 剩余课时 |
+| 逐笔对账 | `POST /ai-edu/admin/report/recon/run?date=`：核对当日订单、成功支付流水、成功退款流水，差异写入 `ai_edu_recon_diff`；同一天重复执行会先清空再写入，结果幂等 |
+| 差异类型 | 订单无支付流水、支付流水无订单、支付金额不一致、订单无退款流水、退款流水无订单、退款金额不一致 |
+| 跨日处理 | 退款按订单号回查订单，昨日支付今日退款的订单不会被误报 |
+| 导出 | `POST /ai-edu/admin/report/export/orders` 订单流水（含退款金额）、`POST .../export/recon` 当日差异，均为 xlsx |
+| 定时任务 | `aiedu.recon.enabled`（默认 true）+ `aiedu.recon.cron`（默认每天 03:30 核对昨天），Redis 分布式锁保证多实例只跑一次 |
+| 后台入口 | 菜单「AI教育管理 → 对账与报表」，权限码 `aiedu:report:list` / `aiedu:report:recon` / `aiedu:report:export` |
+
+对账差异表由 `V2.7.0__operation_report.sql` 创建，同时给订单和退款流水补了报表用的组合索引。
+
+### 12.5 微信支付 v3 直连
+
+`aiedu.pay.channels.WECHAT.type = WECHAT` 时启用直连实现（`pay/wechat/` 包），不经过任何第三方支付网关：
+小程序走 **JSAPI**，PC 走 **Native 扫码**。回调验签使用商户在配置中提供的微信支付平台公钥/证书，
+回调解密使用 APIv3 密钥，全部基于 JDK 自带密码学实现，未引入第三方 SDK。
+
+| 能力 | 实现 |
+|:---|:---|
+| 小程序下单 | 前端 `wx.login()` 取 code 随下单请求上传，后端调 `jscode2session` 换 openid 并按用户缓存 7 天；`POST /v3/pay/transactions/jsapi` 返回 `prepay_id`，再按 `appId
+timeStamp
+nonceStr
+package
+` 用商户私钥签名，前端交给 `wx.requestPayment`（`payMode=PREPAY`） |
+| PC 扫码 | `POST /v3/pay/transactions/native` 返回 `code_url`；后端用 zxing 把它渲染成 PNG base64 一并返回（`payMode=QRCODE`，`extra.qrCodeBase64`），前端直接展示，无需额外前端依赖 |
+| 回调 | `POST /ai-edu/pay/callback/wechat`：校验 `Wechatpay-Timestamp/Nonce/Signature/Serial` 头（时间偏差超过 `aiedu.pay.timestamp-tolerance` 拒绝）→ 用平台公钥验签 → 用 APIv3 密钥 AES-256-GCM 解密 resource → 走与普通回调完全相同的幂等/权益逻辑。验签或处理失败返回 **500**，微信会按退避策略重试 |
+| 平台证书 | `platform-cert-path` / `platform-public-key-path` 直配；都留空时启动后首次验签会调用 `/v3/certificates` 自动下载并用 APIv3 密钥解密，缓存 12 小时 |
+| 查单 | `GET /v3/pay/transactions/out-trade-no/{orderNo}`，由 `AiPaySyncTask` 每 2 分钟（`aiedu.pay.sync-interval-ms`）对「已下单未支付」的订单主动查单，命中已支付就走与回调相同的 `handleVerified` 补单，防止回调丢失导致钱到账、权限没开 |
+| 关单 | 本地超时关单/用户取消时调用 `/close`，渠道报「订单不存在/已关闭」视为成功 |
+| 退款 | `POST /v3/refund/domestic/refunds`；微信返回 `PROCESSING` 时本地退款流水保持 `PROCESSING`、**订单仍是已支付**，等 `REFUND.SUCCESS` 回调再置退款并回收权益；`REFUND.ABNORMAL`/`REFUND.CLOSED` 回调把流水置 `FAILED`、订单继续保持已支付（可人工重试）；同步返回 `CLOSED/ABNORMAL` 直接报错 |
+
+必填配置（Nacos `ruoyi-ai-edu-dev.yml`）：
+
+```yaml
+aiedu:
+  pay:
+    notify-url: https://edu.example.com/ai-edu/pay/callback/wechat
+    channels:
+      WECHAT:
+        type: WECHAT
+        enabled: true
+        app-id: wx0000000000000000
+        app-secret: 小程序 AppSecret          # wx.login code 换 openid
+        merchant-id: '1900000000'
+        serial-no: 商户API证书序列号
+        private-key-path: /opt/pay/apiclient_key.pem   # 或 private-key 直接填 PEM
+        api-v3-key: 32位APIv3密钥
+        platform-cert-path: ''               # 留空自动下载
+```
+
+生产环境缺少 `app-id` / `merchant-id` / `serial-no` / 商户私钥 / 32 位 `api-v3-key` / `notify-url` 会**直接启动失败**；
+只配置微信渠道时不再要求 `channel-secret` 与 `callback-ip-whitelist`。
+
+联调步骤：
+
+1. 微信商户平台下载 API 证书，把 `apiclient_key.pem` 放到服务器可读路径（不要提交进仓库）；
+2. 配置里填商户号、证书序列号、APIv3 密钥、小程序 AppID/AppSecret；
+3. 网关白名单确认包含 `/ai-edu/pay/callback/**`；
+4. 小程序选商品 → 支付 → `wx.requestPayment` → 回调把订单置 `PAID` 并发放会员/课时；
+5. 后台「订单管理」退款 → 微信返回处理中时订单仍显示已支付，收到退款回调后变为已退款；
+6. **关掉** `aiedu.pay.mock-enabled`，否则支付方式里仍会出现「模拟支付」。
 
 ### 13. `bin/` 缺少两个服务的启动脚本
 

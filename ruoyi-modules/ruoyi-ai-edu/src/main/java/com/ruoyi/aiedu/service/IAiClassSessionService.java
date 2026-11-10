@@ -26,6 +26,17 @@ public interface IAiClassSessionService {
      * 定时任务：滚动生成所有启用排课的课时。
      */
     int generateRollingSessions();
+
+    /**
+     * 手动触发滚动生成课时。
+     *
+     * <p>管理员或系统触发时生成全部排课；教师只能生成自己所带班级的课时，
+     * 避免拥有权限码的教师写入其他班级的课时数据。</p>
+     *
+     * @param operatorUserId 操作人用户ID，{@code null} 表示系统任务
+     * @return 新增课时总数
+     */
+    int generateRollingSessions(Long operatorUserId);
     AiClassSessionVO selectSessionById(Long sessionId);
 
     List<AiClassSessionVO> selectSessionList(AiClassSession session);

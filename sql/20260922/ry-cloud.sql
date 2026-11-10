@@ -1872,6 +1872,11 @@ CREATE TABLE `ai_edu_order`
     `plan_id`              bigint NULL DEFAULT NULL COMMENT '套餐ID',
     `plan_code`            varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '套餐编码',
     `plan_name`            varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '套餐名称',
+    `item_type`            varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT 'MEMBERSHIP' COMMENT '商品类型(MEMBERSHIP/LESSON_PACKAGE)',
+    `package_id`           bigint NULL DEFAULT NULL COMMENT '课时包ID',
+    `class_id`             bigint NULL DEFAULT NULL COMMENT '课时入账班级ID',
+    `student_user_id`      bigint NULL DEFAULT NULL COMMENT '课时归属学生ID',
+    `lesson_count`         int NOT NULL DEFAULT 0 COMMENT '购买课时数',
     `amount`               decimal(10, 2) NULL DEFAULT 0.00 COMMENT '订单金额',
     `order_status`         varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT 'CREATED' COMMENT '订单状态',
     `pay_status`           varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT 'UNPAID' COMMENT '支付状态',
@@ -1893,8 +1898,41 @@ CREATE TABLE `ai_edu_order`
     INDEX                  `idx_user_status`(`user_id` ASC, `order_status` ASC, `pay_status` ASC) USING BTREE,
     INDEX                  `idx_order_user_status`(`user_id` ASC, `pay_status` ASC, `order_status` ASC) USING BTREE,
     INDEX                  `idx_order_user_paid_time`(`user_id` ASC, `paid_time` ASC) USING BTREE,
-    INDEX                  `idx_status_create`(`order_status` ASC, `pay_status` ASC, `create_time` ASC) USING BTREE
+    INDEX                  `idx_status_create`(`order_status` ASC, `pay_status` ASC, `create_time` ASC) USING BTREE,
+    INDEX                  `idx_item_type`(`item_type` ASC, `pay_status` ASC, `order_status` ASC) USING BTREE,
+    INDEX                  `idx_pay_status_time`(`pay_status` ASC, `paid_time` ASC) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 2 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = 'AI会员订单表' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Table structure for ai_edu_lesson_package
+-- ----------------------------
+DROP TABLE IF EXISTS `ai_edu_lesson_package`;
+CREATE TABLE `ai_edu_lesson_package`
+(
+    `package_id`   bigint                                                       NOT NULL AUTO_INCREMENT COMMENT '课时包ID',
+    `package_name` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL COMMENT '课时包名称',
+    `lesson_count` int                                                          NOT NULL DEFAULT 0 COMMENT '包含课时数',
+    `price_amount` decimal(10, 2)                                               NOT NULL DEFAULT 0.00 COMMENT '售价',
+    `description`  varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '说明',
+    `status`       char(1) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci     NULL DEFAULT '0' COMMENT '状态（0上架 1下架）',
+    `sort_no`      int                                                          NULL DEFAULT 0 COMMENT '排序（升序）',
+    `create_by`    varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '创建者',
+    `create_time`  datetime                                                     NULL DEFAULT NULL COMMENT '创建时间',
+    `update_by`    varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '更新者',
+    `update_time`  datetime                                                     NULL DEFAULT NULL COMMENT '更新时间',
+    PRIMARY KEY (`package_id`) USING BTREE,
+    INDEX          `idx_status_sort`(`status` ASC, `sort_no` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = 'AI课时包' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Records of ai_edu_lesson_package
+-- ----------------------------
+INSERT INTO `ai_edu_lesson_package`
+VALUES (1, '体验课时包（10课时）', 10, 399.00, '适合先体验的学生，10 课时按班消课', '0', 1, 'admin', now(), 'admin', now());
+INSERT INTO `ai_edu_lesson_package`
+VALUES (2, '标准课时包（30课时）', 30, 999.00, '常规班课推荐，30 课时按班消课', '0', 2, 'admin', now(), 'admin', now());
+INSERT INTO `ai_edu_lesson_package`
+VALUES (3, '冲刺课时包（60课时）', 60, 1799.00, '长期学习更划算，60 课时按班消课', '0', 3, 'admin', now(), 'admin', now());
 
 -- ----------------------------
 -- Records of ai_edu_order
@@ -2441,11 +2479,40 @@ CREATE TABLE `ai_edu_refund_record`
     PRIMARY KEY (`refund_id`) USING BTREE,
     UNIQUE INDEX `uk_refund_no`(`refund_no` ASC) USING BTREE,
     UNIQUE INDEX `uk_refund_order`(`order_no` ASC) USING BTREE,
-    INDEX             `idx_user_time`(`user_id` ASC, `create_time` ASC) USING BTREE
+    INDEX             `idx_user_time`(`user_id` ASC, `create_time` ASC) USING BTREE,
+    INDEX             `idx_refund_status_time`(`refund_status` ASC, `update_time` ASC) USING BTREE
 ) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = 'AI会员退款流水表' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
 -- Records of ai_edu_refund_record
+-- ----------------------------
+
+-- ----------------------------
+-- Table structure for ai_edu_recon_diff
+-- ----------------------------
+DROP TABLE IF EXISTS `ai_edu_recon_diff`;
+CREATE TABLE `ai_edu_recon_diff`
+(
+    `diff_id`      bigint         NOT NULL AUTO_INCREMENT COMMENT '差异ID',
+    `biz_date`     date           NOT NULL COMMENT '对账业务日期',
+    `diff_type`    varchar(32)    NOT NULL COMMENT '差异类型',
+    `order_no`     varchar(64)    CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '订单号',
+    `refund_no`    varchar(64)    CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '退款单号',
+    `order_amount` decimal(10, 2) NULL DEFAULT NULL COMMENT '订单侧金额',
+    `flow_amount`  decimal(10, 2) NULL DEFAULT NULL COMMENT '流水侧金额',
+    `detail`       varchar(500)   CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '差异说明',
+    `status`       varchar(16)    CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT 'OPEN' COMMENT '状态（OPEN/IGNORED）',
+    `create_by`    varchar(64)    CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '创建者',
+    `create_time`  datetime       NULL DEFAULT NULL COMMENT '创建时间',
+    `update_by`    varchar(64)    CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '更新者',
+    `update_time`  datetime       NULL DEFAULT NULL COMMENT '更新时间',
+    PRIMARY KEY (`diff_id`) USING BTREE,
+    INDEX `idx_biz_date`(`biz_date` ASC, `status` ASC) USING BTREE,
+    INDEX `idx_order_no`(`order_no` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = 'AI订单对账差异' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Records of ai_edu_recon_diff
 -- ----------------------------
 
 -- ----------------------------
@@ -4103,6 +4170,38 @@ VALUES (2277, '课时调整', 2250, 6, '', NULL, '', '', 1, 0, 'F', '0', '0',
 INSERT INTO `sys_menu`
 VALUES (2278, '家长中心', 2200, 11, 'parent', 'ai-edu/parent/index', '', '', 1, 0, 'C', '0', '0', 'aiedu:parent:portal', 'peoples',
         'admin', '2026-11-11 10:00:00', '', NULL, '家长绑定申请与孩子学习概览');
+INSERT INTO `sys_menu`
+VALUES (2280, '课时包管理', 2220, 4, 'lesson-package', 'ai-edu/admin/lesson-package/index', '', 'AiEduAdminLessonPackage', 1, 0, 'C', '0', '0', 'aiedu:lesson-package:list', 'money', 'admin', '2026-11-10 10:00:00', '', NULL, '课时包商品维护');
+INSERT INTO `sys_menu`
+VALUES (2281, '课时包查询', 2280, 1, '', NULL, '', '', 1, 0, 'F', '0', '0', 'aiedu:lesson-package:query', '#', 'admin', '2026-11-10 10:00:00', '', NULL, '');
+INSERT INTO `sys_menu`
+VALUES (2282, '课时包新增', 2280, 2, '', NULL, '', '', 1, 0, 'F', '0', '0', 'aiedu:lesson-package:add', '#', 'admin', '2026-11-10 10:00:00', '', NULL, '');
+INSERT INTO `sys_menu`
+VALUES (2283, '课时包修改', 2280, 3, '', NULL, '', '', 1, 0, 'F', '0', '0', 'aiedu:lesson-package:edit', '#', 'admin', '2026-11-10 10:00:00', '', NULL, '');
+INSERT INTO `sys_menu`
+VALUES (2284, '课时包删除', 2280, 4, '', NULL, '', '', 1, 0, 'F', '0', '0', 'aiedu:lesson-package:remove', '#', 'admin', '2026-11-10 10:00:00', '', NULL, '');
+INSERT INTO `sys_role_menu`
+VALUES (1, 2280);
+INSERT INTO `sys_role_menu`
+VALUES (1, 2281);
+INSERT INTO `sys_role_menu`
+VALUES (1, 2282);
+INSERT INTO `sys_role_menu`
+VALUES (1, 2283);
+INSERT INTO `sys_role_menu`
+VALUES (1, 2284);
+INSERT INTO `sys_menu`
+VALUES (2285, '对账与报表', 2220, 5, 'report', 'ai-edu/admin/report/index', '', 'AiEduAdminReport', 1, 0, 'C', '0', '0', 'aiedu:report:list', 'chart', 'admin', '2026-11-10 12:00:00', '', NULL, '营收报表、订单流水导出与每日对账');
+INSERT INTO `sys_menu`
+VALUES (2286, '执行对账', 2285, 1, '', NULL, '', '', 1, 0, 'F', '0', '0', 'aiedu:report:recon', '#', 'admin', '2026-11-10 12:00:00', '', NULL, '');
+INSERT INTO `sys_menu`
+VALUES (2287, '报表导出', 2285, 2, '', NULL, '', '', 1, 0, 'F', '0', '0', 'aiedu:report:export', '#', 'admin', '2026-11-10 12:00:00', '', NULL, '');
+INSERT INTO `sys_role_menu`
+VALUES (1, 2285);
+INSERT INTO `sys_role_menu`
+VALUES (1, 2286);
+INSERT INTO `sys_role_menu`
+VALUES (1, 2287);
 
 -- ----------------------------
 -- Table structure for sys_notice

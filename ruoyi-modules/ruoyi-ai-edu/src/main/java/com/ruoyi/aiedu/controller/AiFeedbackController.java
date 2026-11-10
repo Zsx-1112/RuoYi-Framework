@@ -52,9 +52,14 @@ public class AiFeedbackController extends BaseController {
         return getDataTable(list);
     }
 
+    /**
+     * 班级反馈列表：仅管理员和该班教师可见。
+     * <p>家长只能通过 {@code /feedback/parent/{本人ID}} 查看自己提交的反馈，
+     * 不能再按 classId 读取同班其他家长的反馈。</p>
+     */
     @GetMapping("/class/{classId}")
     public AjaxResult byClass(@PathVariable Long classId) {
-        requireClassAccess(classId, SecurityUtils.getUserId());
+        requireClassTeacherAccess(classId, SecurityUtils.getUserId());
         return success(feedbackService.selectByClassId(classId));
     }
 
@@ -69,7 +74,7 @@ public class AiFeedbackController extends BaseController {
     @GetMapping("/{feedbackId}")
     public AjaxResult getInfo(@PathVariable Long feedbackId) {
         AiFeedbackVO vo = feedbackService.selectFeedbackById(feedbackId);
-        requireClassAccess(vo.getClassId(), SecurityUtils.getUserId());
+        requireFeedbackAccess(vo, SecurityUtils.getUserId());
         return success(vo);
     }
 
@@ -112,21 +117,36 @@ public class AiFeedbackController extends BaseController {
     }
 
     /**
-     * 校验用户可访问该班级的反馈：班级教师、班级内学生家长或管理员。
+     * 校验用户可查看整个班级的反馈：仅管理员或该班教师。
      *
      * @param classId 班级ID
      * @param userId  当前用户ID
      * @throws ServiceException 无访问权限
      */
-    private void requireClassAccess(Long classId, Long userId) {
+    private void requireClassTeacherAccess(Long classId, Long userId) {
         if (SecurityUtils.isAdmin() || isClassTeacher(classId, userId)) {
             return;
         }
-        boolean linked = parentStudentMapper.selectByClassId(classId).stream()
-                .anyMatch(rel -> Objects.equals(rel.getParentUserId(), userId));
-        if (!linked) {
-            throw new ServiceException("无权访问该班级的反馈");
+        throw new ServiceException("无权查看该班级的反馈");
+    }
+
+    /**
+     * 校验用户可查看单条反馈：管理员、该班教师或反馈提交人本人。
+     *
+     * @param vo     反馈详情
+     * @param userId 当前用户ID
+     * @throws ServiceException 反馈不存在或无访问权限
+     */
+    private void requireFeedbackAccess(AiFeedbackVO vo, Long userId) {
+        if (vo == null) {
+            throw new ServiceException("反馈不存在");
         }
+        if (SecurityUtils.isAdmin()
+                || Objects.equals(vo.getParentUserId(), userId)
+                || isClassTeacher(vo.getClassId(), userId)) {
+            return;
+        }
+        throw new ServiceException("无权访问该反馈");
     }
 
     /**

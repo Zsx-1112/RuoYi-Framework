@@ -45,6 +45,18 @@ public interface IAiClassService {
     List<AiClassVO> joinedClasses(Long studentUserId);
 
     /**
+     * 查看某学生已加入的班级（本人或已生效的家长绑定）。
+     *
+     * <p>家长给孩子买课时需要先拿到「孩子在哪些班、各班剩余课时」，
+     * 这里用绑定关系做可见性校验，未绑定的账号看不到任何数据。</p>
+     *
+     * @param viewerUserId  当前登录用户
+     * @param studentUserId 目标学生，为空或等于当前用户时按本人处理
+     * @return 班级列表（附带该学生的课时余额）
+     */
+    List<AiClassVO> joinedClassesForViewer(Long viewerUserId, Long studentUserId);
+
+    /**
      * 通过邀请码预览班级基础信息（不需要登录）。
      * 返回的 VO 不含教师/成员数等敏感字段。
      */

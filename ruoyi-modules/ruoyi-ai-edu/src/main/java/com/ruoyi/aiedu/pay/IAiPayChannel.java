@@ -55,6 +55,30 @@ public interface IAiPayChannel {
     AiPayOrderVO createOrder(AiOrder order, String clientIp, Date expireTime);
 
     /**
+     * 带上下文的统一下单。
+     *
+     * <p>默认忽略上下文、走旧的 {@link #createOrder(AiOrder, String, Date)}，
+     * 需要 openid / 支付方式的渠道（如微信 JSAPI）覆盖本方法。</p>
+     *
+     * @param order   本地订单
+     * @param context 下单上下文
+     * @return 支付参数
+     */
+    default AiPayOrderVO createOrder(AiOrder order, AiPayContext context) {
+        return createOrder(order, context.clientIp(), context.expireTime());
+    }
+
+    /**
+     * 主动查单（回调丢失时的兜底）。默认不支持查询。
+     *
+     * @param order 本地订单
+     * @return 渠道订单状态，未知时返回 null
+     */
+    default AiPayQueryResult query(AiOrder order) {
+        return null;
+    }
+
+    /**
      * 渠道关单（关闭未支付的渠道单）。默认不处理，由实现类按渠道能力覆盖。
      *
      * @param order 本地订单
@@ -73,4 +97,20 @@ public interface IAiPayChannel {
      * @return 渠道退款单号
      */
     String refund(AiOrder order, String refundNo, BigDecimal refundAmount, String reason);
+
+    /**
+     * 渠道退款并区分「已到账」与「已受理」。
+     *
+     * <p>默认把 {@link #refund} 的返回值视为同步退款成功；
+     * 异步退款渠道（如微信 v3）覆盖本方法返回 {@link AiChannelRefundResult#processing}。</p>
+     *
+     * @param order        本地订单
+     * @param refundNo     本地退款单号
+     * @param refundAmount 退款金额
+     * @param reason       退款原因
+     * @return 退款结果
+     */
+    default AiChannelRefundResult refundOrder(AiOrder order, String refundNo, BigDecimal refundAmount, String reason) {
+        return AiChannelRefundResult.settled(refund(order, refundNo, refundAmount, reason));
+    }
 }

@@ -3,6 +3,7 @@ package com.ruoyi.aiedu.service.impl;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ruoyi.aiedu.config.AiPayProperties;
 import com.ruoyi.aiedu.domain.AiOrder;
+import com.ruoyi.aiedu.domain.AiOrderItemType;
 import com.ruoyi.aiedu.domain.AiPaymentRecord;
 import com.ruoyi.aiedu.domain.AiRefundRecord;
 import com.ruoyi.aiedu.domain.dto.AiPayCallbackDTO;
@@ -10,6 +11,7 @@ import com.ruoyi.aiedu.mapper.AiOrderMapper;
 import com.ruoyi.aiedu.mapper.AiPaymentRecordMapper;
 import com.ruoyi.aiedu.mapper.AiRefundRecordMapper;
 import com.ruoyi.aiedu.service.IAiEntitlementService;
+import com.ruoyi.aiedu.service.IAiLessonPackageService;
 import com.ruoyi.aiedu.service.IAiPayCallbackService;
 import com.ruoyi.aiedu.util.AiPaySignUtils;
 import com.ruoyi.common.core.exception.ServiceException;
@@ -54,6 +56,8 @@ public class AiPayCallbackServiceImpl implements IAiPayCallbackService {
     private ObjectMapper objectMapper;
     @Autowired
     private AiRefundRecordMapper refundRecordMapper;
+    @Autowired
+    private IAiLessonPackageService lessonPackageService;
 
     /**
      * 处理支付回调（验签、幂等、订单更新、权益同步）。
@@ -66,7 +70,12 @@ public class AiPayCallbackServiceImpl implements IAiPayCallbackService {
     @Transactional(rollbackFor = Exception.class)
     public boolean handle(AiPayCallbackDTO dto) {
         verifySign(dto);
+        return handleVerified(dto);
+    }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean handleVerified(AiPayCallbackDTO dto) {
         AiOrder order = orderMapper.selectByOrderNo(dto.getOrderNo());
         if (order == null) {
             throw new ServiceException("订单不存在: " + dto.getOrderNo());
@@ -78,6 +87,7 @@ public class AiPayCallbackServiceImpl implements IAiPayCallbackService {
         boolean isSuccess = "SUCCESS".equalsIgnoreCase(dto.getPayStatus());
         boolean isRefundLike = "REFUND".equalsIgnoreCase(dto.getPayStatus())
                 || "CLOSED".equalsIgnoreCase(dto.getPayStatus());
+        boolean isRefundFailed = "REFUND_FAILED".equalsIgnoreCase(dto.getPayStatus());
         boolean alreadyPaid = isSuccess && "PAID".equals(order.getPayStatus());
         if (!consumeNonce(dto)) {
             log.info("支付回调重复触发, orderNo={}, tradeNo={}", dto.getOrderNo(), dto.getTradeNo());
@@ -111,10 +121,16 @@ public class AiPayCallbackServiceImpl implements IAiPayCallbackService {
         if (isSuccess) {
             if (!alreadyPaid) {
                 Date now = DateUtils.getNowDate();
-                int durationMonths = entitlementService.resolvePlanDurationMonths(order.getPlanCode());
-                // 同套餐续费从当前到期时间接续；首次开通/升级从当前时间开始
-                Date effectiveStart = entitlementService.resolveEffectiveStartTime(order.getUserId(), order.getPlanCode());
-                Date effectiveEnd = addMonths(effectiveStart, durationMonths);
+                boolean lessonOrder = AiOrderItemType.isLessonPackage(order.getItemType());
+                int durationMonths = 0;
+                Date effectiveStart = null;
+                Date effectiveEnd = null;
+                if (!lessonOrder) {
+                    durationMonths = entitlementService.resolvePlanDurationMonths(order.getPlanCode());
+                    // 同套餐续费从当前到期时间接续；首次开通/升级从当前时间开始
+                    effectiveStart = entitlementService.resolveEffectiveStartTime(order.getUserId(), order.getPlanCode());
+                    effectiveEnd = addMonths(effectiveStart, durationMonths);
+                }
                 int updated = orderMapper.updatePaySuccessWithChannel(order.getOrderId(),
                         dto.getChannelCode(), dto.getTradeNo(),
                         now, effectiveStart, effectiveEnd, SYSTEM_OPERATOR, now);
@@ -122,14 +138,22 @@ public class AiPayCallbackServiceImpl implements IAiPayCallbackService {
                     log.info("订单已支付, 跳过重复授权 userId={} orderNo={}", order.getUserId(), order.getOrderNo());
                     return true;
                 }
-                entitlementService.onOrderPaid(order.getUserId(), SYSTEM_OPERATOR);
-                log.info("支付回调成功 userId={} orderNo={} amount={} channel={} validMonths={}",
-                        order.getUserId(), order.getOrderNo(), order.getAmount(), dto.getChannelCode(), durationMonths);
+                if (lessonOrder) {
+                    // 课时包：按订单把课时充入班级账户，不参与会员额度
+                    lessonPackageService.grantForPaidOrder(order);
+                } else {
+                    entitlementService.onOrderPaid(order.getUserId(), SYSTEM_OPERATOR);
+                }
+                log.info("支付回调成功 userId={} orderNo={} itemType={} amount={} channel={} validMonths={}",
+                        order.getUserId(), order.getOrderNo(), order.getItemType(), order.getAmount(),
+                        dto.getChannelCode(), durationMonths);
             } else {
                 log.info("支付回调已处理, 跳过重复授权 userId={} orderNo={}", order.getUserId(), order.getOrderNo());
             }
         } else if (isRefundLike) {
             handleChannelRefund(order, dto);
+        } else if (isRefundFailed) {
+            handleRefundFailed(dto);
         } else {
             // 未知状态仅留痕，不改变订单与权益，避免被伪造状态驱动
             log.warn("支付回调未知状态, 忽略 payStatus={} orderNo={}", dto.getPayStatus(), dto.getOrderNo());
@@ -159,9 +183,48 @@ public class AiPayCallbackServiceImpl implements IAiPayCallbackService {
             return;
         }
         recordChannelRefund(order, dto);
-        entitlementService.onOrderRefunded(order.getUserId(), SYSTEM_OPERATOR);
-        log.warn("渠道退款/关单已回收权益 userId={} orderNo={} amount={} channel={} payStatus={}",
-                order.getUserId(), order.getOrderNo(), order.getAmount(), dto.getChannelCode(), dto.getPayStatus());
+        if (AiOrderItemType.isLessonPackage(order.getItemType())) {
+            // 渠道侧退款不受本地「课时已消耗」限制：钱已经退了，课时必须回冲；
+            // 余额不足时只留告警，交由人工对账，不能让已经发生的退款回滚。
+            try {
+                lessonPackageService.revokeForRefundedOrder(order, SYSTEM_OPERATOR);
+            } catch (Exception ex) {
+                log.error("渠道退款后课时回冲失败，请人工核对 orderNo={} classId={} studentUserId={} lessons={} err={}",
+                        order.getOrderNo(), order.getClassId(), order.getStudentUserId(),
+                        order.getLessonCount(), ex.getMessage());
+            }
+        } else {
+            entitlementService.onOrderRefunded(order.getUserId(), SYSTEM_OPERATOR);
+        }
+        log.warn("渠道退款/关单已回收权益 userId={} orderNo={} itemType={} amount={} channel={} payStatus={}",
+                order.getUserId(), order.getOrderNo(), order.getItemType(), order.getAmount(),
+                dto.getChannelCode(), dto.getPayStatus());
+    }
+
+    /**
+     * 渠道退款失败（微信 REFUND.ABNORMAL / REFUND.CLOSED）：钱没退出去，订单必须保持已支付。
+     *
+     * <p>此前这类事件被当作未知状态忽略，退款流水会永远停在 PROCESSING，
+     * 管理员既看不到失败也无法重试。</p>
+     *
+     * @param dto 回调参数
+     */
+    private void handleRefundFailed(AiPayCallbackDTO dto) {
+        AiRefundRecord record = refundRecordMapper.selectByOrderNo(dto.getOrderNo());
+        if (record == null) {
+            log.error("渠道退款失败回调，但本地无退款流水 orderNo={} tradeNo={}",
+                    dto.getOrderNo(), dto.getTradeNo());
+            return;
+        }
+        if (!AiRefundRecord.STATUS_PROCESSING.equals(record.getRefundStatus())) {
+            log.info("退款流水已终结，忽略失败回调 orderNo={} status={}",
+                    dto.getOrderNo(), record.getRefundStatus());
+            return;
+        }
+        refundRecordMapper.updateRefundStatus(record.getRefundId(), AiRefundRecord.STATUS_FAILED,
+                dto.getTradeNo(), SYSTEM_OPERATOR, DateUtils.getNowDate());
+        log.error("渠道退款失败，订单保持已支付，请人工处理 orderNo={} refundNo={} tradeNo={}",
+                dto.getOrderNo(), record.getRefundNo(), dto.getTradeNo());
     }
 
     /**

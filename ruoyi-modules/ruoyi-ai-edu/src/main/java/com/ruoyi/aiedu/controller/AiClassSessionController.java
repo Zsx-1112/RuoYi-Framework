@@ -83,10 +83,12 @@ public class AiClassSessionController extends BaseController {
 
     /**
      * 管理员/教师手动触发滚动生成（便于验证，不必等到定时任务）。
+     *
+     * <p>管理员生成全部排课；教师只生成本人所带班级的课时。</p>
      */
     @RequiresPermissions("aiedu:schedule:generate")
     @PostMapping("/generate-all")
     public AjaxResult generateAll() {
-        return success(sessionService.generateRollingSessions());
+        return success(sessionService.generateRollingSessions(SecurityUtils.getUserId()));
     }
 }

@@ -56,6 +56,17 @@ public interface AiOrderMapper {
     List<AiOrder> selectExpiredUnpaidOrders(@Param("deadline") Date deadline, @Param("limit") int limit);
 
     /**
+     * 查询需要主动查单兜底的订单（待支付、有渠道、创建时间落在窗口内）。
+     *
+     * @param from  创建时间下界
+     * @param to    创建时间上界
+     * @param limit 最大条数
+     * @return 待查单订单
+     */
+    List<AiOrder> selectSyncableOrders(@Param("from") Date from, @Param("to") Date to,
+                                       @Param("limit") int limit);
+
+    /**
      * 记录用户选择的支付渠道（仅未支付订单可改）。
      *
      * @param orderId    订单ID

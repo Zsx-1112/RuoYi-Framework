@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -22,9 +23,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ruoyi.aiedu.domain.AiOrder;
 import com.ruoyi.aiedu.domain.AiPaymentRecord;
 import com.ruoyi.aiedu.domain.vo.AiOrderVO;
+import com.ruoyi.aiedu.mapper.AiClassMapper;
 import com.ruoyi.aiedu.mapper.AiOrderMapper;
 import com.ruoyi.aiedu.mapper.AiPaymentRecordMapper;
 import com.ruoyi.aiedu.service.IAiEntitlementService;
+import com.ruoyi.aiedu.service.IAiLessonPackageService;
 import com.ruoyi.aiedu.service.IAiPayService;
 import com.ruoyi.common.core.exception.ServiceException;
 import com.ruoyi.common.core.utils.DateUtils;
@@ -46,6 +49,12 @@ class AiOrderServiceImplTest {
 
     @Mock
     private IAiPayService aiPayService;
+
+    @Mock
+    private IAiLessonPackageService lessonPackageService;
+
+    @Mock
+    private AiClassMapper aiClassMapper;
 
     @Mock
     private ObjectMapper objectMapper;
@@ -152,6 +161,52 @@ class AiOrderServiceImplTest {
                 .hasMessageContaining("已关闭");
 
         verify(aiOrderMapper, never()).updatePaySuccessWithChannel(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void createLessonPackageOrderBindsClassAndStudent() throws Exception {
+        com.ruoyi.aiedu.domain.dto.AiOrderCreateDTO dto = new com.ruoyi.aiedu.domain.dto.AiOrderCreateDTO();
+        dto.setItemType("LESSON_PACKAGE");
+        dto.setPackageId(3L);
+        dto.setClassId(5L);
+
+        com.ruoyi.aiedu.domain.AiLessonPackage pkg = new com.ruoyi.aiedu.domain.AiLessonPackage();
+        pkg.setPackageId(3L);
+        pkg.setPackageName("标准课时包");
+        pkg.setLessonCount(30);
+        pkg.setPriceAmount(new BigDecimal("999.00"));
+        when(lessonPackageService.resolvePurchasable(3L, 5L, 1L, 1L)).thenReturn(pkg);
+        when(objectMapper.writeValueAsString(pkg)).thenReturn("{}");
+
+        AiOrderVO vo = service.create(1L, "u", dto);
+
+        assertThat(vo.getItemType()).isEqualTo("LESSON_PACKAGE");
+        assertThat(vo.getLessonCount()).isEqualTo(30);
+        assertThat(vo.getStudentUserId()).isEqualTo(1L);
+        assertThat(vo.getClassId()).isEqualTo(5L);
+        assertThat(vo.getAmount()).isEqualByComparingTo("999.00");
+        verify(aiOrderMapper).insertAiOrder(any(AiOrder.class));
+        verify(aiEntitlementService, never()).listAvailablePlans(any());
+    }
+
+    @Test
+    void mockPayLessonPackageGrantsLessonsInsteadOfEntitlement() {
+        AiOrder order = buildOrder("CREATED", "UNPAID");
+        order.setItemType("LESSON_PACKAGE");
+        order.setClassId(5L);
+        order.setStudentUserId(1L);
+        order.setLessonCount(30);
+        when(aiOrderMapper.selectByOrderNoAndUserId("AIE1", 1L)).thenReturn(order);
+        when(aiOrderMapper.updatePaySuccessWithChannel(eq(9L), eq("MOCK"), eq("AIE1-PAY"), any(Date.class),
+                isNull(), isNull(), eq("u"), any(Date.class))).thenReturn(1);
+
+        AiOrderVO vo = service.mockPay(1L, "u", "AIE1");
+
+        assertThat(vo.getPayStatus()).isEqualTo("PAID");
+        assertThat(vo.getEffectiveEndTime()).isNull();
+        verify(lessonPackageService).grantForPaidOrder(order);
+        verify(aiEntitlementService, never()).onOrderPaid(any(), any());
+        verify(aiEntitlementService, never()).resolvePlanDurationMonths(any());
     }
 
     private AiOrder buildOrder(String orderStatus, String payStatus) {

@@ -10,6 +10,11 @@
         <result property="planId" column="plan_id"/>
         <result property="planCode" column="plan_code"/>
         <result property="planName" column="plan_name"/>
+        <result property="itemType" column="item_type"/>
+        <result property="packageId" column="package_id"/>
+        <result property="classId" column="class_id"/>
+        <result property="studentUserId" column="student_user_id"/>
+        <result property="lessonCount" column="lesson_count"/>
         <result property="amount" column="amount"/>
         <result property="orderStatus" column="order_status"/>
         <result property="payStatus" column="pay_status"/>
@@ -35,6 +40,11 @@
         plan_id,
         plan_code,
         plan_name,
+        item_type,
+        package_id,
+        class_id,
+        student_user_id,
+        lesson_count,
         amount,
         order_status,
         pay_status,
@@ -52,10 +62,12 @@
         update_time
     </sql>
 
+    <!-- 会员权益只认会员订单：课时包订单同样落在这张表，但不能被当成套餐 -->
     <select id="selectLatestActivePaidOrderByUserId" resultMap="AiOrderResult">
         select <include refid="orderColumns"/>
         from ai_edu_order
         where user_id = #{userId}
+          and item_type = 'MEMBERSHIP'
           and pay_status = 'PAID'
           and order_status = 'PAID'
           and effective_end_time >= #{now}
@@ -63,11 +75,13 @@
     </select>
 
     <insert id="insertAiOrder" useGeneratedKeys="true" keyProperty="orderId">
-        insert into ai_edu_order (order_no, user_id, plan_id, plan_code, plan_name, amount, order_status, pay_status,
+        insert into ai_edu_order (order_no, user_id, plan_id, plan_code, plan_name, item_type, package_id, class_id,
+                                  student_user_id, lesson_count, amount, order_status, pay_status,
                                   pay_channel, source_scene, return_path, snapshot_json, paid_time,
                                   effective_start_time, effective_end_time, create_by, create_time, update_by,
                                   update_time)
-        values (#{orderNo}, #{userId}, #{planId}, #{planCode}, #{planName}, #{amount}, #{orderStatus}, #{payStatus},
+        values (#{orderNo}, #{userId}, #{planId}, #{planCode}, #{planName}, #{itemType}, #{packageId}, #{classId},
+                #{studentUserId}, #{lessonCount}, #{amount}, #{orderStatus}, #{payStatus},
                 #{payChannel}, #{sourceScene}, #{returnPath}, #{snapshotJson}, #{paidTime},
                 #{effectiveStartTime}, #{effectiveEndTime}, #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
     </insert>
@@ -90,6 +104,20 @@
         from ai_edu_order
         where user_id = #{userId}
         order by create_time desc, order_id desc
+    </select>
+
+    <!-- 主动查单兜底：回调丢失时把渠道已支付的待支付订单补回来 -->
+    <select id="selectSyncableOrders" resultMap="AiOrderResult">
+        select <include refid="orderColumns"/>
+        from ai_edu_order
+        where order_status = 'CREATED'
+          and pay_status = 'UNPAID'
+          and pay_channel is not null
+          and pay_channel &lt;&gt; 'MOCK'
+          and create_time &gt;= #{from}
+          and create_time &lt;= #{to}
+        order by order_id asc
+        limit #{limit}
     </select>
 
     <update id="updatePaySuccessWithChannel">
@@ -122,6 +150,9 @@
             </if>
             <if test="orderStatus != null and orderStatus != ''">
                 and order_status = #{orderStatus}
+            </if>
+            <if test="itemType != null and itemType != ''">
+                and item_type = #{itemType}
             </if>
             <if test="params.beginTime != null and params.beginTime != ''">
                 and create_time &gt;= #{params.beginTime}

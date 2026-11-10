@@ -36,6 +36,22 @@ class AiCourseManagementControllerAuthorizationTest {
         assertPermission(AiClassSessionController.class, "cancel", "aiedu:session:end");
     }
 
+    @Test
+    void adminBackofficeEndpointsDeclareExpectedPermissions() {
+        assertPermission(AiAdminOrderController.class, "list", "aiedu:order:list");
+        assertPermission(AiAdminOrderController.class, "getInfo", "aiedu:order:query");
+        assertPermission(AiAdminOrderController.class, "refund", "aiedu:order:refund");
+
+        assertPermission(AiAdminPlanController.class, "add", "aiedu:plan:add");
+        assertPermission(AiAdminPlanController.class, "editStatus", "aiedu:plan:edit");
+
+        assertPermission(AiAdminQuotaController.class, "adjust", "aiedu:quota:edit");
+
+        assertPermission(AiAdminLessonPackageController.class, "remove", "aiedu:lesson-package:remove");
+
+        assertPermission(AiLessonAccountController.class, "adjust", "aiedu:lesson:adjust");
+    }
+
     private void assertRole(Class<?> controller, String methodName, String expectedRole) {
         Method method = methodNamed(controller, methodName);
         RequiresRoles annotation = method.getAnnotation(RequiresRoles.class);

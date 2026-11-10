@@ -12,6 +12,14 @@ public class AiOrderVO {
     private String orderNo;
     private String planCode;
     private String planName;
+    /** 商品类型：MEMBERSHIP / LESSON_PACKAGE */
+    private String itemType;
+    private Long packageId;
+    private Long classId;
+    /** 课时入账班级名称（展示用） */
+    private String className;
+    private Long studentUserId;
+    private Integer lessonCount;
     private BigDecimal amount;
     private String orderStatus;
     private String payStatus;
@@ -46,6 +54,54 @@ public class AiOrderVO {
 
     public void setPlanName(String planName) {
         this.planName = planName;
+    }
+
+    public String getItemType() {
+        return itemType;
+    }
+
+    public void setItemType(String itemType) {
+        this.itemType = itemType;
+    }
+
+    public Long getPackageId() {
+        return packageId;
+    }
+
+    public void setPackageId(Long packageId) {
+        this.packageId = packageId;
+    }
+
+    public Long getClassId() {
+        return classId;
+    }
+
+    public void setClassId(Long classId) {
+        this.classId = classId;
+    }
+
+    public String getClassName() {
+        return className;
+    }
+
+    public void setClassName(String className) {
+        this.className = className;
+    }
+
+    public Long getStudentUserId() {
+        return studentUserId;
+    }
+
+    public void setStudentUserId(Long studentUserId) {
+        this.studentUserId = studentUserId;
+    }
+
+    public Integer getLessonCount() {
+        return lessonCount;
+    }
+
+    public void setLessonCount(Integer lessonCount) {
+        this.lessonCount = lessonCount;
     }
 
     public BigDecimal getAmount() {

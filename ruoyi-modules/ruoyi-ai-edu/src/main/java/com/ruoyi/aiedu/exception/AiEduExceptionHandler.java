@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -39,20 +40,28 @@ public class AiEduExceptionHandler {
 
     /**
      * 权限码校验失败返回 403，避免被通用 RuntimeException 处理器吞成 500。
+     *
+     * <p>同时把 HTTP 状态码置为 403，便于网关、监控和第三方调用方按协议识别越权，
+     * 响应体仍保留 {@code code=403} 供现有前端读取提示语。</p>
      */
     @ExceptionHandler(NotPermissionException.class)
-    public AjaxResult handleNotPermission(NotPermissionException e, HttpServletRequest request) {
+    public ResponseEntity<AjaxResult> handleNotPermission(NotPermissionException e, HttpServletRequest request) {
         log.warn("权限码校验失败: {} - {}", request.getRequestURI(), e.getMessage());
-        return AjaxResult.error(HttpStatus.FORBIDDEN.value(), "没有访问权限，请联系管理员授权");
+        return forbidden();
     }
 
     /**
      * 角色校验失败返回 403。
      */
     @ExceptionHandler(NotRoleException.class)
-    public AjaxResult handleNotRole(NotRoleException e, HttpServletRequest request) {
+    public ResponseEntity<AjaxResult> handleNotRole(NotRoleException e, HttpServletRequest request) {
         log.warn("角色校验失败: {} - {}", request.getRequestURI(), e.getMessage());
-        return AjaxResult.error(HttpStatus.FORBIDDEN.value(), "没有访问权限，请联系管理员授权");
+        return forbidden();
+    }
+
+    private ResponseEntity<AjaxResult> forbidden() {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(AjaxResult.error(HttpStatus.FORBIDDEN.value(), "没有访问权限，请联系管理员授权"));
     }
 
     @ExceptionHandler(MissingPathVariableException.class)
