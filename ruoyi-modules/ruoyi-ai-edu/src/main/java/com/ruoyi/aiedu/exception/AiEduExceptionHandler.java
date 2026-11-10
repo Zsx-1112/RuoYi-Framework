@@ -1,6 +1,8 @@
 package com.ruoyi.aiedu.exception;
 
 import com.ruoyi.common.core.exception.ServiceException;
+import com.ruoyi.common.core.exception.auth.NotPermissionException;
+import com.ruoyi.common.core.exception.auth.NotRoleException;
 import com.ruoyi.common.core.web.domain.AjaxResult;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -29,9 +31,28 @@ public class AiEduExceptionHandler {
 
     @ExceptionHandler(ServiceException.class)
     public AjaxResult handleServiceException(ServiceException e, HttpServletRequest request) {
-        log.error("业务异常: {} - {}", request.getRequestURI(), e.getMessage());
+        // 业务异常是可预期的用户输入/状态问题，不应以 error 级别污染日志
+        log.warn("业务异常: {} - {}", request.getRequestURI(), e.getMessage());
         Integer code = e.getCode();
         return code != null ? AjaxResult.error(code, e.getMessage()) : AjaxResult.error(e.getMessage());
+    }
+
+    /**
+     * 权限码校验失败返回 403，避免被通用 RuntimeException 处理器吞成 500。
+     */
+    @ExceptionHandler(NotPermissionException.class)
+    public AjaxResult handleNotPermission(NotPermissionException e, HttpServletRequest request) {
+        log.warn("权限码校验失败: {} - {}", request.getRequestURI(), e.getMessage());
+        return AjaxResult.error(HttpStatus.FORBIDDEN.value(), "没有访问权限，请联系管理员授权");
+    }
+
+    /**
+     * 角色校验失败返回 403。
+     */
+    @ExceptionHandler(NotRoleException.class)
+    public AjaxResult handleNotRole(NotRoleException e, HttpServletRequest request) {
+        log.warn("角色校验失败: {} - {}", request.getRequestURI(), e.getMessage());
+        return AjaxResult.error(HttpStatus.FORBIDDEN.value(), "没有访问权限，请联系管理员授权");
     }
 
     @ExceptionHandler(MissingPathVariableException.class)

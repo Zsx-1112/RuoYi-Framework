@@ -17,8 +17,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.ruoyi.aiedu.domain.AiClass;
 import com.ruoyi.aiedu.domain.vo.AiWarningDetailVO;
 import com.ruoyi.aiedu.domain.vo.AiWarningOverviewVO;
+import com.ruoyi.aiedu.mapper.AiClassMapper;
 import com.ruoyi.aiedu.mapper.AiWarningRecordMapper;
 import com.ruoyi.aiedu.service.IAiWarningRecordService;
 import com.ruoyi.common.core.exception.ServiceException;
@@ -31,8 +33,15 @@ import com.ruoyi.common.core.exception.ServiceException;
 @Service
 public class AiWarningRecordServiceImpl implements IAiWarningRecordService {
 
+    private static final String STATUS_UNREAD = "UNREAD";
+    private static final String STATUS_HANDLED = "HANDLED";
+    private static final String STATUS_IGNORED = "IGNORED";
+
     @Autowired
     private AiWarningRecordMapper aiWarningRecordMapper;
+
+    @Autowired
+    private AiClassMapper aiClassMapper;
 
     /**
      * 查询教师所有班级的预警概览统计。
@@ -104,9 +113,70 @@ public class AiWarningRecordServiceImpl implements IAiWarningRecordService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void handleRecord(Long teacherUserId, Long recordId, String handleNote) {
-        requireOwnedDetail(teacherUserId, recordId);
-        aiWarningRecordMapper.updateStatus(recordId, "HANDLED", String.valueOf(teacherUserId),
+        Map<String, Object> row = requireOwnedDetail(teacherUserId, recordId);
+        requireOpenStatus(row);
+        int rows = aiWarningRecordMapper.updateStatus(recordId, STATUS_HANDLED, String.valueOf(teacherUserId),
                 new Date(), handleNote != null ? handleNote : "");
+        if (rows == 0) {
+            throw new ServiceException("该预警已被处理，请刷新后重试");
+        }
+    }
+
+    /**
+     * 标记为误报/忽略，避免同一规则反复打扰教师。
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void ignoreRecord(Long teacherUserId, Long recordId, String handleNote) {
+        Map<String, Object> row = requireOwnedDetail(teacherUserId, recordId);
+        requireOpenStatus(row);
+        int rows = aiWarningRecordMapper.updateStatus(recordId, STATUS_IGNORED, String.valueOf(teacherUserId),
+                new Date(), handleNote != null ? handleNote : "");
+        if (rows == 0) {
+            throw new ServiceException("该预警已被处理，请刷新后重试");
+        }
+    }
+
+    /**
+     * 标记单条预警为已读（详情页打开时调用）。
+     */
+    @Override
+    public void markRead(Long teacherUserId, Long recordId) {
+        Map<String, Object> row = requireOwnedDetail(teacherUserId, recordId);
+        if (!STATUS_UNREAD.equals(toString(row.get("status")))) {
+            return;
+        }
+        aiWarningRecordMapper.markRead(recordId);
+    }
+
+    /**
+     * 批量标记已读，可限定班级。
+     */
+    @Override
+    public int markAllRead(Long teacherUserId, Long classId) {
+        if (classId != null) {
+            AiClass cls = aiClassMapper.selectByClassId(classId);
+            if (cls == null) {
+                throw new ServiceException("班级不存在");
+            }
+            if (!teacherUserId.equals(cls.getTeacherUserId())) {
+                throw new ServiceException("无权操作该班级的预警");
+            }
+        }
+        return aiWarningRecordMapper.markAllReadByTeacher(teacherUserId, classId);
+    }
+
+    /**
+     * 校验预警记录仍处于可流转状态（未读/已读）。
+     */
+    private void requireOpenStatus(Map<String, Object> row) {
+        String status = toString(row.get("status"));
+        if (STATUS_HANDLED.equals(status)) {
+            throw new ServiceException("该预警已处理，无需重复操作");
+        }
+        if (STATUS_IGNORED.equals(status)) {
+            throw new ServiceException("该预警已标记为误报，无需重复操作");
+        }
     }
 
     /**

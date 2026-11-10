@@ -20,7 +20,7 @@ public class AiWarningRecord {
      */
     private String severity;
     /**
-     * UNREAD / READ / HANDLED
+     * UNREAD / READ / HANDLED / IGNORED（误报）
      */
     private String status;
     private String handledBy;

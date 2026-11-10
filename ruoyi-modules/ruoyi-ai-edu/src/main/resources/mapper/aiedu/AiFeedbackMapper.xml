@@ -109,14 +109,27 @@
                 #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
     </insert>
 
+    <!-- 动态更新：关闭反馈只传 status，不能把教师历史回复清空 -->
     <update id="updateFeedback">
         update ai_edu_feedback
-        set status        = #{status},
-            reply_content = #{replyContent},
-            replied_at    = #{repliedAt},
-            replied_by    = #{repliedBy},
-            update_by     = #{updateBy},
-            update_time   = #{updateTime}
+        <set>
+            <if test="status != null">
+                status = #{status},
+            </if>
+            <if test="replyContent != null">
+                reply_content = #{replyContent},
+            </if>
+            <if test="repliedAt != null">
+                replied_at = #{repliedAt},
+            </if>
+            <if test="repliedBy != null">
+                replied_by = #{repliedBy},
+            </if>
+            <if test="updateBy != null">
+                update_by = #{updateBy},
+            </if>
+            update_time = now()
+        </set>
         where feedback_id = #{feedbackId}
     </update>
 

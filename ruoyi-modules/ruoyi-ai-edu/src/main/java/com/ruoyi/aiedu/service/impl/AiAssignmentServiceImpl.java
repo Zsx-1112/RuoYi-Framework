@@ -17,12 +17,18 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ruoyi.aiedu.domain.AiAssignment;
 import com.ruoyi.aiedu.domain.AiClass;
 import com.ruoyi.aiedu.domain.AiClassMember;
+import com.ruoyi.aiedu.domain.AiEssayRecord;
+import com.ruoyi.aiedu.domain.AiLessonRecord;
+import com.ruoyi.aiedu.domain.AiQuestionBank;
+import com.ruoyi.aiedu.domain.AiQuestionRecord;
 import com.ruoyi.aiedu.domain.AiSubmission;
 import com.ruoyi.aiedu.domain.dto.AiAssignmentPublishDTO;
 import com.ruoyi.aiedu.domain.dto.AiAssignmentUpdateDTO;
+import com.ruoyi.aiedu.domain.dto.AiSubmissionRejectDTO;
 import com.ruoyi.aiedu.domain.dto.AiSubmissionReviewDTO;
 import com.ruoyi.aiedu.domain.dto.AiSubmissionSubmitDTO;
 import com.ruoyi.aiedu.domain.vo.AiAssignmentVO;
@@ -30,6 +36,10 @@ import com.ruoyi.aiedu.domain.vo.AiSubmissionVO;
 import com.ruoyi.aiedu.mapper.AiAssignmentMapper;
 import com.ruoyi.aiedu.mapper.AiClassMapper;
 import com.ruoyi.aiedu.mapper.AiClassMemberMapper;
+import com.ruoyi.aiedu.mapper.AiEssayRecordMapper;
+import com.ruoyi.aiedu.mapper.AiLessonRecordMapper;
+import com.ruoyi.aiedu.mapper.AiQuestionBankMapper;
+import com.ruoyi.aiedu.mapper.AiQuestionRecordMapper;
 import com.ruoyi.aiedu.mapper.AiSubmissionMapper;
 import com.ruoyi.aiedu.service.IAiAssignmentService;
 import com.ruoyi.aiedu.service.IAiPreReviewService;
@@ -61,6 +71,8 @@ public class AiAssignmentServiceImpl implements IAiAssignmentService {
     private static final int SUBMIT_NOT_SUBMITTED = 0;
     private static final int SUBMIT_SUBMITTED = 1;
     private static final int SUBMIT_REVIEWED = 2;
+    /** 已打回：教师退回，学生需修改后重新提交 */
+    private static final int SUBMIT_RETURNED = 3;
 
     private static final Map<Integer, String> ASSIGNMENT_STATUS_NAME = new HashMap<>();
     private static final Map<Integer, String> SUBMISSION_STATUS_NAME = new HashMap<>();
@@ -73,6 +85,7 @@ public class AiAssignmentServiceImpl implements IAiAssignmentService {
         SUBMISSION_STATUS_NAME.put(SUBMIT_NOT_SUBMITTED, "未提交");
         SUBMISSION_STATUS_NAME.put(SUBMIT_SUBMITTED, "已提交");
         SUBMISSION_STATUS_NAME.put(SUBMIT_REVIEWED, "已批改");
+        SUBMISSION_STATUS_NAME.put(SUBMIT_RETURNED, "已打回");
     }
 
     @Autowired
@@ -89,6 +102,21 @@ public class AiAssignmentServiceImpl implements IAiAssignmentService {
 
     @Autowired
     private IAiPreReviewService aiPreReviewService;
+
+    @Autowired
+    private AiQuestionRecordMapper aiQuestionRecordMapper;
+
+    @Autowired
+    private AiLessonRecordMapper aiLessonRecordMapper;
+
+    @Autowired
+    private AiEssayRecordMapper aiEssayRecordMapper;
+
+    @Autowired
+    private AiQuestionBankMapper aiQuestionBankMapper;
+
+    @Autowired
+    private ObjectMapper objectMapper;
 
     // ============== 教师侧 ==============
 
@@ -115,6 +143,8 @@ public class AiAssignmentServiceImpl implements IAiAssignmentService {
         if (!teacherUserId.equals(cls.getTeacherUserId())) {
             throw new ServiceException("你不是该班级的教师，无权布置作业");
         }
+        // 来源必须属于当前教师，避免把他人记录（或任意 ID）布置成作业
+        requireSourceOwnership(teacherUserId, dto.getSourceType(), dto.getSourceId());
         // 作业可重复布置（同 source 多次发到同一班），不做查重限制
         Date now = DateUtils.getNowDate();
         AiAssignment entity = new AiAssignment();
@@ -171,7 +201,28 @@ public class AiAssignmentServiceImpl implements IAiAssignmentService {
             throw new ServiceException("无权访问该作业");
         }
         AiClass cls = aiClassMapper.selectByClassId(entity.getClassId());
-        return toAssignmentVO(entity, cls, true);
+        AiAssignmentVO vo = toAssignmentVO(entity, cls, true);
+        vo.setSourceData(loadSourceData(entity));
+        return vo;
+    }
+
+    /**
+     * 学生查看作业详情：校验其为该班在班成员，并附带来源内容（题目列表等）供作答。
+     */
+    @Override
+    public AiAssignmentVO studentAssignmentDetail(Long studentUserId, Long assignmentId) {
+        AiAssignment entity = aiAssignmentMapper.selectByAssignmentId(assignmentId);
+        if (entity == null) {
+            throw new ServiceException("作业不存在");
+        }
+        AiClassMember member = aiClassMemberMapper.selectByClassAndStudent(entity.getClassId(), studentUserId);
+        if (member == null || member.getStatus() == null || 1 != member.getStatus().intValue()) {
+            throw new ServiceException("你不在该班级中，无权查看该作业");
+        }
+        AiClass cls = aiClassMapper.selectByClassId(entity.getClassId());
+        AiAssignmentVO vo = buildAssignmentVO(entity, cls, null, null);
+        vo.setSourceData(loadSourceData(entity));
+        return vo;
     }
 
     /**
@@ -256,8 +307,16 @@ public class AiAssignmentServiceImpl implements IAiAssignmentService {
         if (!teacherUserId.equals(entity.getTeacherUserId())) {
             throw new ServiceException("无权查看该作业的提交");
         }
-        List<AiSubmission> list = aiSubmissionMapper.selectByAssignmentId(assignmentId);
-        return toSubmissionVOs(list, entity.getTitle());
+        // 以班级学生为主表，未提交学生也会返回一行（submissionId 为 null），用于「未交名单」
+        List<AiSubmissionVO> board = aiSubmissionMapper.selectBoard(assignmentId, entity.getClassId());
+        for (AiSubmissionVO vo : board) {
+            vo.setAssignmentTitle(entity.getTitle());
+            if (vo.getReviewStatus() == null) {
+                vo.setReviewStatus(SUBMIT_NOT_SUBMITTED);
+            }
+            vo.setReviewStatusName(SUBMISSION_STATUS_NAME.get(vo.getReviewStatus()));
+        }
+        return board;
     }
 
     /**
@@ -297,6 +356,45 @@ public class AiAssignmentServiceImpl implements IAiAssignmentService {
         return toSubmissionVO(updated, assignment.getTitle());
     }
 
+    /**
+     * 打回作业：教师退回后学生可修改并重新提交，上一轮评分作废。
+     *
+     * @param teacherUserId 教师用户ID
+     * @param username      教师用户名
+     * @param dto           打回参数（提交ID + 原因）
+     * @return 打回后的提交记录
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AiSubmissionVO reject(Long teacherUserId, String username, AiSubmissionRejectDTO dto) {
+        AiSubmission submission = aiSubmissionMapper.selectBySubmissionId(dto.getSubmissionId());
+        if (submission == null) {
+            throw new ServiceException("提交记录不存在");
+        }
+        AiAssignment assignment = aiAssignmentMapper.selectByAssignmentId(submission.getAssignmentId());
+        if (assignment == null) {
+            throw new ServiceException("关联的作业不存在");
+        }
+        if (!teacherUserId.equals(assignment.getTeacherUserId())) {
+            throw new ServiceException("无权打回该提交");
+        }
+        if (STATUS_WITHDRAWN == assignment.getStatus().intValue()) {
+            throw new ServiceException("作业已撤回，无法打回");
+        }
+        if (submission.getReviewStatus() == null
+                || (submission.getReviewStatus() != SUBMIT_SUBMITTED
+                && submission.getReviewStatus() != SUBMIT_REVIEWED)) {
+            throw new ServiceException("该提交当前状态不可打回");
+        }
+        Date now = DateUtils.getNowDate();
+        int rows = aiSubmissionMapper.updateRejectResult(dto.getSubmissionId(), dto.getReason().trim(),
+                username, now);
+        if (rows == 0) {
+            throw new ServiceException("打回失败，请稍后重试");
+        }
+        return toSubmissionVO(aiSubmissionMapper.selectBySubmissionId(dto.getSubmissionId()), assignment.getTitle());
+    }
+
     // ============== 学生侧 ==============
 
     /**
@@ -307,7 +405,8 @@ public class AiAssignmentServiceImpl implements IAiAssignmentService {
      */
     @Override
     public List<AiAssignmentVO> studentActiveAssignments(Long studentUserId) {
-        return toAssignmentVOs(aiAssignmentMapper.selectActiveByStudentUserId(studentUserId), false);
+        return toAssignmentVOs(aiAssignmentMapper.selectActiveByStudentUserId(studentUserId,
+                DateUtils.getNowDate()), false);
     }
 
     /**
@@ -339,8 +438,10 @@ public class AiAssignmentServiceImpl implements IAiAssignmentService {
             if (submission == null) {
                 continue;
             }
-            // 提交状态：submitTime 非空视为已提交
-            vo.setSubmissionStatus(submission.getSubmitTime() != null ? 1 : 0);
+            // 提交状态：被打回（3）视为待完成，学生需要重新提交
+            boolean returned = submission.getReviewStatus() != null
+                    && SUBMIT_RETURNED == submission.getReviewStatus().intValue();
+            vo.setSubmissionStatus(returned ? 0 : (submission.getSubmitTime() != null ? 1 : 0));
             vo.setMyFinalScore(submission.getFinalScore());
             vo.setMyAiScore(submission.getAiScore());
             vo.setMyReviewStatus(submission.getReviewStatus());
@@ -364,12 +465,19 @@ public class AiAssignmentServiceImpl implements IAiAssignmentService {
         if (assignment == null) {
             throw new ServiceException("作业不存在");
         }
-        if (STATUS_ACTIVE != assignment.getStatus().intValue()) {
-            throw new ServiceException("该作业当前不可提交");
-        }
-        if (assignment.getDeadline() != null
-                && assignment.getDeadline().getTime() < System.currentTimeMillis()) {
-            throw new ServiceException("已超过截止时间，无法提交");
+        AiSubmission existing = aiSubmissionMapper.selectByAssignmentAndStudent(
+                dto.getAssignmentId(), studentUserId);
+        // 被打回的作业允许在截止后继续提交，否则学生永远无法完成重做
+        boolean returned = existing != null && existing.getReviewStatus() != null
+                && existing.getReviewStatus() == SUBMIT_RETURNED;
+        if (!returned) {
+            if (STATUS_ACTIVE != assignment.getStatus().intValue()) {
+                throw new ServiceException("该作业当前不可提交");
+            }
+            if (assignment.getDeadline() != null
+                    && assignment.getDeadline().getTime() < System.currentTimeMillis()) {
+                throw new ServiceException("已超过截止时间，无法提交");
+            }
         }
         // 校验学生是否在班级
         AiClassMember member = aiClassMemberMapper.selectByClassAndStudent(assignment.getClassId(), studentUserId);
@@ -377,8 +485,6 @@ public class AiAssignmentServiceImpl implements IAiAssignmentService {
             throw new ServiceException("你不在该班级中，无法提交");
         }
         Date now = DateUtils.getNowDate();
-        AiSubmission existing = aiSubmissionMapper.selectByAssignmentAndStudent(
-                dto.getAssignmentId(), studentUserId);
         if (existing == null) {
             AiSubmission submission = new AiSubmission();
             submission.setAssignmentId(dto.getAssignmentId());
@@ -396,23 +502,20 @@ public class AiAssignmentServiceImpl implements IAiAssignmentService {
             runAfterCommit(() -> aiPreReviewService.preReviewAsync(submission.getSubmissionId()));
             return toSubmissionVO(submission, assignment.getTitle());
         } else {
-            // 幂等：未提交 -> 提交；已批改 -> 不允许再次提交
-            if (SUBMIT_REVIEWED == existing.getReviewStatus().intValue()) {
-                throw new ServiceException("该作业已被批改，无法重复提交");
+            // 未提交/已提交/已打回 -> 允许覆盖提交；已批改 -> 需教师打回后才能重做
+            if (existing.getReviewStatus() != null
+                    && SUBMIT_REVIEWED == existing.getReviewStatus().intValue()) {
+                throw new ServiceException("该作业已被批改，如需重做请联系老师打回");
             }
-            existing.setAnswerContent(dto.getAnswerContent());
-            existing.setAttachUrl(dto.getAttachUrl());
-            existing.setSubmitTime(now);
-            existing.setReviewStatus(SUBMIT_SUBMITTED);
-            existing.setUpdateBy(username);
-            existing.setUpdateTime(now);
-            int rows = aiSubmissionMapper.updateAiSubmission(existing);
+            int rows = aiSubmissionMapper.updateForResubmit(existing.getSubmissionId(),
+                    dto.getAnswerContent(), dto.getAttachUrl(), now, username, now);
             if (rows == 0) {
                 throw new ServiceException("提交失败，请稍后重试");
             }
             // 预批放到事务提交后执行
             runAfterCommit(() -> aiPreReviewService.preReviewAsync(existing.getSubmissionId()));
-            return toSubmissionVO(existing, assignment.getTitle());
+            return toSubmissionVO(aiSubmissionMapper.selectBySubmissionId(existing.getSubmissionId()),
+                    assignment.getTitle());
         }
     }
 
@@ -461,6 +564,118 @@ public class AiAssignmentServiceImpl implements IAiAssignmentService {
         }
         AiAssignment assignment = aiAssignmentMapper.selectByAssignmentId(assignmentId);
         return toSubmissionVO(existing, assignment == null ? null : assignment.getTitle());
+    }
+
+    /**
+     * 关闭所有已过截止时间的进行中作业（定时任务调用）。
+     *
+     * @return 被关闭的作业数
+     */
+    @Override
+    public int closeExpiredAssignments() {
+        int rows = aiAssignmentMapper.closeExpired(DateUtils.getNowDate());
+        if (rows > 0) {
+            log.info("作业自动截止：本次关闭 {} 条", rows);
+        }
+        return rows;
+    }
+
+    // ============== 来源校验与回显 ==============
+
+    /**
+     * 校验作业来源记录属于当前教师，避免通过任意 ID 引用他人内容。
+     *
+     * @param teacherUserId 教师用户ID
+     * @param sourceType    来源类型：QUESTION / LESSON / ESSAY / BANK
+     * @param sourceId      来源记录ID
+     */
+    private void requireSourceOwnership(Long teacherUserId, String sourceType, Long sourceId) {
+        if (sourceType == null || sourceType.isBlank()) {
+            throw new ServiceException("作业来源类型不能为空");
+        }
+        if (sourceId == null) {
+            throw new ServiceException("作业来源ID不能为空");
+        }
+        boolean owned;
+        switch (sourceType) {
+            case "QUESTION":
+                owned = aiQuestionRecordMapper.selectAiQuestionRecordByIdAndUser(sourceId, teacherUserId) != null;
+                break;
+            case "LESSON":
+                owned = aiLessonRecordMapper.selectAiLessonRecordByIdAndUser(sourceId, teacherUserId) != null;
+                break;
+            case "ESSAY":
+                owned = aiEssayRecordMapper.selectAiEssayRecordByIdAndUser(sourceId, teacherUserId) != null;
+                break;
+            case "BANK":
+                owned = aiQuestionBankMapper.selectByBankIdAndUserId(sourceId, teacherUserId) != null;
+                break;
+            default:
+                throw new ServiceException("不支持的作业来源类型：" + sourceType);
+        }
+        if (!owned) {
+            throw new ServiceException("作业来源内容不存在或不属于当前账号");
+        }
+    }
+
+    /**
+     * 读取作业来源内容，供教师/学生端展示与作答。
+     *
+     * @param a 作业实体
+     * @return 解析后的 JSON 内容；无法读取时返回 null
+     */
+    private Object loadSourceData(AiAssignment a) {
+        if (a.getSourceType() == null || a.getSourceId() == null) {
+            return null;
+        }
+        Long teacherUserId = a.getTeacherUserId();
+        String json;
+        switch (a.getSourceType()) {
+            case "QUESTION": {
+                AiQuestionRecord record = aiQuestionRecordMapper
+                        .selectAiQuestionRecordByIdAndUser(a.getSourceId(), teacherUserId);
+                json = record == null ? null : record.getResultJson();
+                break;
+            }
+            case "LESSON": {
+                AiLessonRecord record = aiLessonRecordMapper
+                        .selectAiLessonRecordByIdAndUser(a.getSourceId(), teacherUserId);
+                json = record == null ? null : record.getResultJson();
+                break;
+            }
+            case "ESSAY": {
+                AiEssayRecord record = aiEssayRecordMapper
+                        .selectAiEssayRecordByIdAndUser(a.getSourceId(), teacherUserId);
+                json = record == null ? null : record.getResultJson();
+                break;
+            }
+            case "BANK": {
+                AiQuestionBank bank = aiQuestionBankMapper
+                        .selectByBankIdAndUserId(a.getSourceId(), teacherUserId);
+                json = bank == null ? null : bank.getQuestionJson();
+                if (json != null && !json.isBlank()) {
+                    // 题库单题包装成列表，与学生端「逐题作答」的结构保持一致
+                    try {
+                        return List.of(objectMapper.readValue(json, Object.class));
+                    } catch (Exception e) {
+                        log.warn("题库内容解析失败 bankId={}", a.getSourceId(), e);
+                        return json;
+                    }
+                }
+                break;
+            }
+            default:
+                return null;
+        }
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(json, Object.class);
+        } catch (Exception e) {
+            log.warn("作业来源内容解析失败 sourceType={} sourceId={}", a.getSourceType(), a.getSourceId(), e);
+            return json;
+        }
     }
 
     // ============== 转换工具 ==============

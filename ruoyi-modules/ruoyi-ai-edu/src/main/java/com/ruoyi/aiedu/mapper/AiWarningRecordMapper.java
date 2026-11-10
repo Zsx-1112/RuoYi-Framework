@@ -26,9 +26,24 @@ public interface AiWarningRecordMapper {
 
     int insertAiWarningRecord(AiWarningRecord record);
 
+    /**
+     * 处理/忽略预警：仅在未读或已读状态下允许流转。
+     */
     int updateStatus(@Param("recordId") Long recordId, @Param("status") String status,
                      @Param("handledBy") String handledBy, @Param("handleTime") Date handleTime,
                      @Param("handleNote") String handleNote);
+
+    /**
+     * 标记单条预警为已读（仅 UNREAD 有效）。
+     */
+    int markRead(@Param("recordId") Long recordId);
+
+    /**
+     * 批量标记当前教师的预警为已读，可限定班级。
+     *
+     * @return 更新条数
+     */
+    int markAllReadByTeacher(@Param("teacherUserId") Long teacherUserId, @Param("classId") Long classId);
 
     int countUnreadByTeacher(@Param("teacherUserId") Long teacherUserId);
 

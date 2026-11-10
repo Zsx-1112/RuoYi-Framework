@@ -28,6 +28,8 @@ import com.ruoyi.aiedu.domain.vo.AiClassVO;
 import com.ruoyi.aiedu.mapper.AiAssignmentMapper;
 import com.ruoyi.aiedu.mapper.AiClassMapper;
 import com.ruoyi.aiedu.mapper.AiClassMemberMapper;
+import com.ruoyi.aiedu.mapper.AiClassSessionMapper;
+import com.ruoyi.aiedu.mapper.AiScheduleMapper;
 import com.ruoyi.aiedu.service.IAiClassService;
 import com.ruoyi.aiedu.service.IAiInviteCodeService;
 import com.ruoyi.aiedu.service.IAiTeacherNotifyService;
@@ -75,6 +77,12 @@ public class AiClassServiceImpl implements IAiClassService {
 
     @Autowired
     private AiAssignmentMapper aiAssignmentMapper;
+
+    @Autowired
+    private AiScheduleMapper aiScheduleMapper;
+
+    @Autowired
+    private AiClassSessionMapper aiClassSessionMapper;
 
     @Autowired
     private IAiInviteCodeService inviteCodeService;
@@ -380,6 +388,10 @@ public class AiClassServiceImpl implements IAiClassService {
             AiClassVO vo = toClassVO(entity);
             vo.setMemberCount(memberCounts.getOrDefault(entity.getClassId(), 0));
             vo.setAssignmentCount(assignmentCounts.getOrDefault(entity.getClassId(), 0));
+            // 学生视角附带本班课时账户，供小程序「课时余额」直接展示
+            vo.setTotalLessons(m.getTotalLessons() == null ? 0 : m.getTotalLessons());
+            vo.setUsedLessons(m.getUsedLessons() == null ? 0 : m.getUsedLessons());
+            vo.setRemainLessons(m.getRemainLessons() == null ? 0 : m.getRemainLessons());
             result.add(vo);
         }
         return result;
@@ -477,6 +489,11 @@ public class AiClassServiceImpl implements IAiClassService {
         if (rows == 0) {
             throw new ServiceException("解散失败，请稍后重试");
         }
+        // 级联收尾：退班（否则学生仍能签到/看作业）、停用排课（否则滚动任务继续生成课时）、
+        // 清理尚未开始的课时（已完成的课时保留，供历史与对账使用）
+        aiClassMemberMapper.deactivateByClassId(classId, username);
+        aiScheduleMapper.disableByClassId(classId, username);
+        aiClassSessionMapper.deleteFutureScheduledByClassId(classId, DateUtils.getNowDate());
         // 失效邀请码 + 清缓存
         inviteCodeService.invalidateClass(classId, entity.getInviteCode());
         evictTeacherClassCache(teacherUserId);

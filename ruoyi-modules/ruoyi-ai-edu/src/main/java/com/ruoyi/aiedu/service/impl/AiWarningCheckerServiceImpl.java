@@ -27,6 +27,8 @@ import com.ruoyi.aiedu.mapper.AiWarningRecordMapper;
 import com.ruoyi.aiedu.mapper.AiWarningRuleMapper;
 import com.ruoyi.aiedu.service.IAiTeacherNotifyService;
 import com.ruoyi.aiedu.service.IAiWarningCheckerService;
+import com.ruoyi.common.core.constant.UserConstants;
+import com.ruoyi.common.core.exception.ServiceException;
 
 import static com.ruoyi.aiedu.service.IAiTeacherNotifyService.EVENT_WARNING;
 
@@ -50,6 +52,11 @@ public class AiWarningCheckerServiceImpl implements IAiWarningCheckerService {
      */
     private static final int DUPLICATE_WINDOW_HOURS = 24;
 
+    /**
+     * 班级状态：1 启用 0 解散
+     */
+    private static final int CLASS_STATUS_ACTIVE = 1;
+
     @Autowired
     private AiWarningRuleMapper aiWarningRuleMapper;
 
@@ -63,21 +70,25 @@ public class AiWarningCheckerServiceImpl implements IAiWarningCheckerService {
     private IAiTeacherNotifyService notifyService;
 
     /**
-     * 扫描所有启用了预警规则的班级。
+     * 扫描所有启用了预警规则的班级。已解散的班级跳过。
      */
     @Override
-    public void scanAllClasses() {
+    public int scanAllClasses() {
         List<AiWarningRule> allRules = aiWarningRuleMapper.selectAllEnabled();
+        int total = 0;
         // 按 classId 去重后扫描
-        allRules.stream()
+        List<Long> classIds = allRules.stream()
                 .map(AiWarningRule::getClassId)
                 .distinct()
-                .forEach(classId -> {
-                    AiClass cls = aiClassMapper.selectByClassId(classId);
-                    if (cls != null) {
-                        scanClass(classId, cls.getTeacherUserId());
-                    }
-                });
+                .collect(java.util.stream.Collectors.toList());
+        for (Long classId : classIds) {
+            AiClass cls = aiClassMapper.selectByClassId(classId);
+            if (cls == null || cls.getStatus() == null || cls.getStatus() != CLASS_STATUS_ACTIVE) {
+                continue;
+            }
+            total += scanClass(classId, cls.getTeacherUserId());
+        }
+        return total;
     }
 
     /**
@@ -85,21 +96,52 @@ public class AiWarningCheckerServiceImpl implements IAiWarningCheckerService {
      *
      * @param classId       班级ID
      * @param teacherUserId 教师用户ID，用于推送通知
+     * @return 本次生成的预警条数
      */
     @Override
-    public void scanClass(Long classId, Long teacherUserId) {
+    public int scanClass(Long classId, Long teacherUserId) {
         List<AiWarningRule> rules = aiWarningRuleMapper.selectEnabledByClassId(classId);
         if (rules.isEmpty()) {
-            return;
+            return 0;
         }
 
+        int total = 0;
         for (AiWarningRule rule : rules) {
             try {
-                scanByRule(rule, teacherUserId);
+                total += scanByRule(rule, teacherUserId);
             } catch (Exception e) {
                 log.error("扫描预警规则失败 ruleId={}, classId={}", rule.getRuleId(), classId, e);
             }
         }
+        return total;
+    }
+
+    /**
+     * 手动触发扫描，便于教师验证规则或补跑。
+     */
+    @Override
+    public int scanManually(Long operatorUserId, Long classId) {
+        if (classId != null) {
+            AiClass cls = aiClassMapper.selectByClassId(classId);
+            if (cls == null) {
+                throw new ServiceException("班级不存在");
+            }
+            if (!UserConstants.isAdmin(operatorUserId) && !operatorUserId.equals(cls.getTeacherUserId())) {
+                throw new ServiceException("无权扫描该班级");
+            }
+            if (cls.getStatus() == null || cls.getStatus() != CLASS_STATUS_ACTIVE) {
+                throw new ServiceException("班级已解散，无需扫描");
+            }
+            return scanClass(classId, cls.getTeacherUserId());
+        }
+        if (UserConstants.isAdmin(operatorUserId)) {
+            return scanAllClasses();
+        }
+        int total = 0;
+        for (AiClass cls : aiClassMapper.selectByTeacherUserId(operatorUserId)) {
+            total += scanClass(cls.getClassId(), cls.getTeacherUserId());
+        }
+        return total;
     }
 
     /**
@@ -107,8 +149,9 @@ public class AiWarningCheckerServiceImpl implements IAiWarningCheckerService {
      *
      * @param rule          预警规则
      * @param teacherUserId 教师用户ID
+     * @return 本次生成的预警条数
      */
-    private void scanByRule(AiWarningRule rule, Long teacherUserId) {
+    private int scanByRule(AiWarningRule rule, Long teacherUserId) {
         String ruleType = rule.getRuleType();
         List<Map<String, Object>> riskyStudents;
 
@@ -131,17 +174,18 @@ public class AiWarningCheckerServiceImpl implements IAiWarningCheckerService {
                 break;
             default:
                 log.warn("未知规则类型: {}", ruleType);
-                return;
+                return 0;
         }
 
         if (riskyStudents == null || riskyStudents.isEmpty()) {
-            return;
+            return 0;
         }
 
         Calendar cal = Calendar.getInstance();
         cal.add(Calendar.HOUR, -DUPLICATE_WINDOW_HOURS);
         Date since = cal.getTime();
 
+        int generated = 0;
         for (Map<String, Object> student : riskyStudents) {
             Long studentUserId = toLong(student.get("studentUserId"));
             if (studentUserId == null) {
@@ -171,6 +215,7 @@ public class AiWarningCheckerServiceImpl implements IAiWarningCheckerService {
             record.setCreateTime(new Date());
 
             aiWarningRecordMapper.insertAiWarningRecord(record);
+            generated++;
 
             // SSE 推送
             Map<String, Object> payload = new HashMap<>();
@@ -185,6 +230,7 @@ public class AiWarningCheckerServiceImpl implements IAiWarningCheckerService {
             log.info("预警已生成: classId={}, studentId={}, type={}, severity={}",
                     rule.getClassId(), studentUserId, ruleType, severity);
         }
+        return generated;
     }
 
     /**

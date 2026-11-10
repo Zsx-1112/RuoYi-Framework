@@ -76,6 +76,12 @@
             <if test="classId != null">
                 and cs.class_id = #{classId}
             </if>
+            <if test="classIds != null and classIds.size() > 0">
+                and cs.class_id in
+                <foreach collection="classIds" item="cid" open="(" separator="," close=")">
+                    #{cid}
+                </foreach>
+            </if>
             <if test="teacherUserId != null">
                 and cs.teacher_user_id = #{teacherUserId}
             </if>
@@ -156,4 +162,45 @@
         from ai_edu_class_session
         where session_id = #{sessionId}
     </delete>
+
+    <!-- 排课变更后：未来尚未开始的课时 -->
+    <select id="selectFutureScheduledBySchedule" resultMap="AiClassSessionResult">
+        select session_id, schedule_id, class_id, teacher_user_id, session_date,
+               start_time, end_time, location, topic, status, actual_start, actual_end,
+               create_by, create_time, update_by, update_time
+        from ai_edu_class_session
+        where schedule_id = #{scheduleId}
+          and status = 'SCHEDULED'
+          and session_date &gt;= #{fromDate}
+        order by session_date, start_time
+    </select>
+
+    <delete id="deleteFutureScheduledBySchedule">
+        delete
+        from ai_edu_class_session
+        where schedule_id = #{scheduleId}
+          and status = 'SCHEDULED'
+          and session_date &gt;= #{fromDate}
+    </delete>
+
+    <!-- 班级解散：清理尚未开始的课时 -->
+    <delete id="deleteFutureScheduledByClassId">
+        delete
+        from ai_edu_class_session
+        where class_id = #{classId}
+          and status = 'SCHEDULED'
+          and session_date &gt;= #{fromDate}
+    </delete>
+
+    <update id="updateFutureSessionsBySchedule">
+        update ai_edu_class_session
+        set start_time      = #{startTime},
+            end_time        = #{endTime},
+            location        = #{location},
+            teacher_user_id = #{teacherUserId},
+            update_time     = now()
+        where schedule_id = #{scheduleId}
+          and status = 'SCHEDULED'
+          and session_date &gt;= #{fromDate}
+    </update>
 </mapper>

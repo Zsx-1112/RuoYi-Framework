@@ -9,6 +9,7 @@ import com.ruoyi.aiedu.domain.vo.AiAttendanceVO;
 import com.ruoyi.aiedu.domain.vo.AiClassSessionVO;
 import com.ruoyi.aiedu.domain.vo.AiSessionAttendanceVO;
 import com.ruoyi.aiedu.exception.AiEduErrorCode;
+import com.ruoyi.common.core.constant.UserConstants;
 import com.ruoyi.common.core.exception.ServiceException;
 import com.ruoyi.aiedu.mapper.AiAttendanceMapper;
 import com.ruoyi.aiedu.mapper.AiClassMapper;
@@ -16,6 +17,7 @@ import com.ruoyi.aiedu.mapper.AiClassMemberMapper;
 import com.ruoyi.aiedu.mapper.AiClassSessionMapper;
 import com.ruoyi.aiedu.service.IAiAttendanceService;
 import com.ruoyi.aiedu.service.IAiConsumptionService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,6 +39,10 @@ public class AiAttendanceServiceImpl implements IAiAttendanceService {
 
     /** 签到提前量：开课前 30 分钟起可签到 */
     private static final long CHECKIN_EARLY_MILLIS = 30L * 60L * 1000L;
+
+    /** 超过开课时间多少分钟记为迟到 */
+    @Value("${aiedu.attendance.late-minutes:10}")
+    private int lateMinutes = 10;
 
     private final AiAttendanceMapper attendanceMapper;
     private final AiClassSessionMapper sessionMapper;
@@ -76,6 +82,12 @@ public class AiAttendanceServiceImpl implements IAiAttendanceService {
         }
         // 查询会话下的所有出勤记录
         List<AiAttendanceVO> records = attendanceMapper.selectAttendanceBySession(sessionId);
+        // 非教师/管理员只返回本人记录，避免学生/家长看到同班其他学生的考勤
+        if (!UserConstants.isAdmin(operatorUserId) && !isClassTeacher(operatorUserId, session.getClassId())) {
+            records = records.stream()
+                    .filter(r -> operatorUserId != null && operatorUserId.equals(r.getStudentUserId()))
+                    .collect(java.util.stream.Collectors.toList());
+        }
         // 创建会话出勤视图对象
         AiSessionAttendanceVO vo = new AiSessionAttendanceVO();
         vo.setSessionId(sessionId);
@@ -135,13 +147,14 @@ public class AiAttendanceServiceImpl implements IAiAttendanceService {
         } else if (!isClassTeacher(operatorUserId, session.getClassId())) {
             throw new ServiceException(AiEduErrorCode.CLASS_ACCESS_DENIED.getMessage());
         }
-        // 创建新的出勤记录
+        // 创建新的出勤记录：按签到时间推导出勤/迟到
+        Date now = new Date();
         AiAttendance attendance = new AiAttendance();
         attendance.setSessionId(sessionId);
         attendance.setClassId(session.getClassId());
         attendance.setStudentUserId(studentUserId);
-        attendance.setStatus(AttendanceStatus.PRESENT);
-        attendance.setCheckinTime(new Date());
+        attendance.setStatus(resolveCheckinStatus(session, now));
+        attendance.setCheckinTime(now);
         attendance.setSource(source);
         attendanceMapper.insertAttendance(attendance);
         return attendanceMapper.selectAttendanceById(attendance.getAttendanceId());
@@ -162,8 +175,10 @@ public class AiAttendanceServiceImpl implements IAiAttendanceService {
     public AiAttendanceVO checkinWithDeduct(Long sessionId, Long studentUserId, String source, Long operatorUserId) {
         // 先执行签到操作
         AiAttendanceVO record = checkin(sessionId, studentUserId, source, operatorUserId);
-        // 扣除课时消费
-        consumptionService.deductLesson(studentUserId, record.getClassId(), sessionId, source);
+        // 仅出勤/迟到扣课；缺勤/请假/早退不扣
+        if (isConsumingStatus(record.getStatus())) {
+            consumptionService.deductLesson(studentUserId, record.getClassId(), sessionId, source);
+        }
         return record;
     }
 
@@ -255,7 +270,35 @@ public class AiAttendanceServiceImpl implements IAiAttendanceService {
         for (AiAttendance row : toUpdate) {
             attendanceMapper.updateAttendance(row);
         }
+        // 考勤与消课保持一致：出勤/迟到扣课，缺勤/请假/早退退课
+        for (var item : items) {
+            boolean shouldConsume = isConsumingStatus(item.getStatus());
+            try {
+                consumptionService.syncLessonConsumption(item.getStudentUserId(), classId, sessionId,
+                        shouldConsume, "MANUAL");
+            } catch (ServiceException e) {
+                throw new ServiceException("学生ID " + item.getStudentUserId() + " 课时同步失败：" + e.getMessage());
+            }
+        }
         return count;
+    }
+
+    /**
+     * 判断考勤状态是否应消耗课时。
+     */
+    private boolean isConsumingStatus(AttendanceStatus status) {
+        return status == AttendanceStatus.PRESENT || status == AttendanceStatus.LATE;
+    }
+
+    /**
+     * 按签到时间推导出勤状态：超过开课时间 lateMinutes 分钟记为迟到。
+     */
+    private AttendanceStatus resolveCheckinStatus(AiClassSessionVO session, Date now) {
+        Date start = buildBoundary(session.getSessionDate(), session.getStartTime());
+        if (start != null && now.getTime() > start.getTime() + Math.max(lateMinutes, 0) * 60_000L) {
+            return AttendanceStatus.LATE;
+        }
+        return AttendanceStatus.PRESENT;
     }
 
     /**

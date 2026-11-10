@@ -81,4 +81,21 @@
         from ai_edu_parent_student
         where id = #{id}
     </delete>
+
+    <select id="countSysUser" resultType="int">
+        select count(1)
+        from sys_user
+        where user_id = #{userId}
+          and del_flag = '0'
+          and status = '0'
+    </select>
+
+    <select id="countByParentAndClass" resultType="int">
+        select count(1)
+        from ai_edu_parent_student ps
+                 join ai_edu_class_member cm on ps.student_user_id = cm.student_user_id
+        where ps.parent_user_id = #{parentUserId}
+          and cm.class_id = #{classId}
+          and cm.status = 1
+    </select>
 </mapper>

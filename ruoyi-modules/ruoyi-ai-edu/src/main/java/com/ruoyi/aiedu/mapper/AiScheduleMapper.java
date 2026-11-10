@@ -41,4 +41,19 @@ public interface AiScheduleMapper {
     int deleteScheduleById(Long scheduleId);
 
     long countTimeConflict(AiSchedule schedule);
+
+    /**
+     * 查询所有启用中的排课（供每日滚动生成课时）。
+     */
+    List<AiScheduleVO> selectAllActive();
+
+    /**
+     * 停用排课（保留历史课时关联，不做硬删除）。
+     */
+    int disableSchedule(@Param("scheduleId") Long scheduleId);
+
+    /**
+     * 班级解散时停用该班全部排课，避免滚动任务继续生成课时。
+     */
+    int disableByClassId(@Param("classId") Long classId, @Param("updateBy") String updateBy);
 }

@@ -27,6 +27,15 @@ public interface AiUserQuotaSnapshotMapper {
                             @Param("updateTime") Date updateTime);
 
     /**
+     * 调整额度总量，并在 SQL 内按已用次数重算剩余额度。
+     * <p>管理员调整总量时不能重置 used_count，否则已用次数会被“清零”。</p>
+     */
+    int updateSnapshotTotalKeepingUsed(@Param("snapshotId") Long snapshotId,
+                                       @Param("quotaTotal") Integer quotaTotal,
+                                       @Param("updateBy") String updateBy,
+                                       @Param("updateTime") Date updateTime);
+
+    /**
      * 原子扣减配额：在SQL层保证仅当remainCount > 0时才扣减，返回受影响行数。
      */
     int consumeQuotaAtomic(@Param("snapshotId") Long snapshotId, @Param("usedCount") Integer usedCount,

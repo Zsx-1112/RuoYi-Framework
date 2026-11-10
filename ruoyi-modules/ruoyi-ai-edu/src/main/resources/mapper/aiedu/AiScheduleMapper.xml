@@ -86,9 +86,14 @@
             <if test="weekday != null">
                 and s.weekday = #{weekday}
             </if>
-            <if test="status != null and status != ''">
-                and s.status = #{status}
-            </if>
+            <choose>
+                <when test="status != null and status != ''">
+                    and s.status = #{status}
+                </when>
+                <otherwise>
+                    and s.status = '1'
+                </otherwise>
+            </choose>
         </where>
         order by s.weekday, s.start_time
     </select>
@@ -105,16 +110,61 @@
         order by s.weekday, s.start_time
     </select>
 
+    <!--
+      冲突判定覆盖四类：
+      1. 同一教师（跨班）
+      2. 同一班级
+      3. 同一地点
+      4. 两个班级存在共同在班学生（学生跨班冲突）
+      修改排课时用 scheduleId 排除自身。
+    -->
     <select id="countTimeConflict" resultType="long">
         select count(*)
-        from ai_edu_schedule
-        where teacher_user_id = #{teacherUserId}
-          and weekday = #{weekday}
-          and status = '1'
-          and #{startTime} &lt; end_time
-          and start_time &lt; #{endTime}
-          and (#{classId} is null or class_id != #{classId})
+        from ai_edu_schedule s
+        where s.weekday = #{weekday}
+          and s.status = '1'
+          and #{startTime} &lt; s.end_time
+          and s.start_time &lt; #{endTime}
+          and (#{scheduleId} is null or s.schedule_id != #{scheduleId})
+          and (
+            s.teacher_user_id = #{teacherUserId}
+            or s.class_id = #{classId}
+            <if test="location != null and location != ''">
+                or s.location = #{location}
+            </if>
+            or exists (select 1
+                       from ai_edu_class_member m1
+                                join ai_edu_class_member m2 on m1.student_user_id = m2.student_user_id
+                       where m1.class_id = s.class_id
+                         and m2.class_id = #{classId}
+                         and m1.status = 1
+                         and m2.status = 1)
+          )
     </select>
+
+    <select id="selectAllActive" resultMap="AiScheduleVOResult">
+        <include refid="selectAiScheduleVo"/>
+        where s.status = '1'
+          and exists (select 1 from ai_edu_class c where c.class_id = s.class_id and c.status = 1)
+        order by s.weekday, s.start_time
+    </select>
+
+    <update id="disableSchedule">
+        update ai_edu_schedule
+        set status      = '0',
+            update_time = now()
+        where schedule_id = #{scheduleId}
+    </update>
+
+    <!-- 班级解散：整班排课停用 -->
+    <update id="disableByClassId">
+        update ai_edu_schedule
+        set status      = '0',
+            update_by   = #{updateBy},
+            update_time = now()
+        where class_id = #{classId}
+          and status = '1'
+    </update>
 
     <insert id="insertSchedule" useGeneratedKeys="true" keyProperty="scheduleId">
         insert into ai_edu_schedule (class_id, semester_id, teacher_user_id, subject,

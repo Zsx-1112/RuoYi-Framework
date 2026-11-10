@@ -38,7 +38,11 @@ public class AiRateLimiter {
             rule("ai:teacher:class:join", 2),
             rule("ai:teacher:class:dismiss", 2),
             rule("ai:teacher:assignment:publish", 2),
-            rule("ai:teacher:assignment:withdraw", 2)
+            rule("ai:teacher:assignment:withdraw", 2),
+            rule("ai:teacher:warning:scan", 1),
+            // 家校沟通
+            rule("ai:message:send", 5),
+            rule("ai:teacher:notification:publish", 2)
     );
 
     @PostConstruct

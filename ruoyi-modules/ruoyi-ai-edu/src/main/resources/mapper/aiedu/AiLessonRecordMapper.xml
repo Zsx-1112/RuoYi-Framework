@@ -41,11 +41,10 @@
           and user_id = #{userId}
     </select>
 
+    <!-- 表结构只有 create_by/create_time，早期 SQL 误写了 update_by/update_time，导致保存必失败 -->
     <update id="updateAiLessonRecordResult">
         update ai_edu_lesson_record
-        set result_json = #{resultJson},
-            update_by   = #{updateBy},
-            update_time = #{updateTime}
+        set result_json = #{resultJson}
         where record_id = #{recordId}
           and user_id = #{userId}
     </update>

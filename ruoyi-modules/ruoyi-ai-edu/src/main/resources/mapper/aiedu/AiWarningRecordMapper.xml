@@ -119,6 +119,25 @@
             handle_time = #{handleTime},
             handle_note = #{handleNote}
         where record_id = #{recordId}
+          and status in ('UNREAD', 'READ')
+    </update>
+
+    <update id="markRead">
+        update ai_edu_warning_record
+        set status = 'READ'
+        where record_id = #{recordId}
+          and status = 'UNREAD'
+    </update>
+
+    <update id="markAllReadByTeacher">
+        update ai_edu_warning_record r
+            inner join ai_edu_class c on c.class_id = r.class_id
+        set r.status = 'READ'
+        where c.teacher_user_id = #{teacherUserId}
+          and r.status = 'UNREAD'
+        <if test="classId != null">
+            and r.class_id = #{classId}
+        </if>
     </update>
 
     <select id="countUnreadByTeacher" resultType="int">
@@ -131,7 +150,11 @@
 
     <!-- ========== 扫描引擎 ========== -->
 
-    <!-- 提交率低于阈值 -->
+    <!--
+      提交率低于阈值。
+      只统计「已过截止时间」的作业（进行中且已过期，或已自动截止），
+      避免把刚布置、还没来得及做的作业算成未提交。
+    -->
     <select id="scanLowSubmissionRate" resultType="java.util.HashMap">
         select m.student_user_id      as studentUserId,
                m.class_id             as classId,
@@ -139,58 +162,63 @@
                count(a.assignment_id) as totalAssignment
         from ai_edu_class_member m
                  inner join ai_edu_class_assignment a on a.class_id = m.class_id
-            and a.status = 1
+            and a.status in (1, 2)
+            and a.deadline is not null
+            and a.deadline &lt; now()
                  left join ai_edu_class_submission s on s.assignment_id = a.assignment_id
             and s.student_user_id = m.student_user_id
         where m.class_id = #{classId}
           and m.status = 1
         group by m.student_user_id, m.class_id
-        having (actualSubmit / greatest(totalAssignment, 1)) * 100 &lt; #{threshold}
+        having (count(s.submission_id) / greatest(count(a.assignment_id), 1)) * 100 &lt; #{threshold}
     </select>
 
-    <!-- 成绩低于阈值（取最近5次平均） -->
+    <!-- 成绩低于阈值（取最近 5 次已批改成绩的平均分） -->
     <select id="scanLowScore" resultType="java.util.HashMap">
-        select s.student_user_id  as studentUserId,
-               a.class_id         as classId,
-               avg(s.final_score) as avgScore
-        from ai_edu_class_submission s
-                 inner join ai_edu_class_assignment a on a.assignment_id = s.assignment_id
-        where a.class_id = #{classId}
-          and s.review_status = 2
-          and s.final_score is not null
-        group by s.student_user_id, a.class_id
-        having avg(s.final_score) &lt; #{threshold}
-    </select>
-
-    <!-- 成绩持续下降(检查最近N次趋势) -->
-    <select id="scanScoreDrop" resultType="java.util.HashMap">
-        select t.student_user_id   as studentUserId,
-               t.class_id          as classId,
-               count(t.drop_count) as dropTimes
-        from (select s.student_user_id,
-                     a.class_id,
-                     case when @prev_score &lt;= s.final_score then 0 else 1 end as drop_count,
-                     @prev_score := s.final_score
+        select t.studentUserId as studentUserId,
+               t.classId       as classId,
+               avg(t.score)    as avgScore
+        from (select s.student_user_id as studentUserId,
+                     a.class_id        as classId,
+                     s.final_score     as score,
+                     row_number() over (partition by s.student_user_id order by a.publish_time desc) as rn
               from ai_edu_class_submission s
-                  inner join ai_edu_class_assignment a
-              on a.assignment_id = s.assignment_id
-                  inner join (select @prev_score := 100) vars
+                       inner join ai_edu_class_assignment a on a.assignment_id = s.assignment_id
               where a.class_id = #{classId}
                 and s.review_status = 2
-                and s.final_score is not null
-              order by s.student_user_id, a.publish_time asc) t
-        group by t.student_user_id, t.class_id
+                and s.final_score is not null) t
+        where t.rn &lt;= 5
+        group by t.studentUserId, t.classId
+        having avg(t.score) &lt; #{threshold}
+    </select>
+
+    <!-- 成绩持续下降（按发布时间顺序比较相邻两次成绩，统计下滑次数） -->
+    <select id="scanScoreDrop" resultType="java.util.HashMap">
+        select t.studentUserId      as studentUserId,
+               t.classId            as classId,
+               sum(case when t.score &lt; t.prevScore then 1 else 0 end) as dropTimes
+        from (select s.student_user_id as studentUserId,
+                     a.class_id        as classId,
+                     s.final_score     as score,
+                     lag(s.final_score) over (partition by s.student_user_id order by a.publish_time asc) as prevScore
+              from ai_edu_class_submission s
+                       inner join ai_edu_class_assignment a on a.assignment_id = s.assignment_id
+              where a.class_id = #{classId}
+                and s.review_status = 2
+                and s.final_score is not null) t
+        group by t.studentUserId, t.classId
         having dropTimes >= #{consecutiveTimes}
     </select>
 
-    <!-- 连续缺交 -->
+    <!-- 连续缺交：已过截止时间的作业中没有提交记录的次数 -->
     <select id="scanMissDeadline" resultType="java.util.HashMap">
         select m.student_user_id                                   as studentUserId,
                m.class_id                                          as classId,
                count(case when s.submission_id is null then 1 end) as missCount
         from ai_edu_class_member m
                  inner join ai_edu_class_assignment a on a.class_id = m.class_id
-            and a.status = 1
+            and a.status in (1, 2)
+            and a.deadline is not null
             and a.deadline &lt; now()
                  left join ai_edu_class_submission s on s.assignment_id = a.assignment_id
             and s.student_user_id = m.student_user_id

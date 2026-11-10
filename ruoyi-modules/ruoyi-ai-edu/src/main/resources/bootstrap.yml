@@ -24,18 +24,34 @@ spring:
 
 aiedu:
   ai:
-    # 默认关闭：未配置 aiedu.ai.apiKey 时会返回降级文案，避免生产环境静默失效
-    enabled: true
-    baseUrl: 'https://token.sensenova.cn'
-    model: sensenova-6.8-flash-lite
-    apiKey: 'sk-AeqnnffURzPgttS5qJPKXxbumbF5JMzl'
-    apiMode: chat
-    connectTimeout: 10000
-    readTimeout: 120000
+    # 默认关闭：密钥只从环境变量/Nacos 注入，禁止在仓库中保存真实 key
+    enabled: '${AIEDU_AI_ENABLED:false}'
+    baseUrl: '${AIEDU_AI_BASE_URL:https://token.sensenova.cn}'
+    model: '${AIEDU_AI_MODEL:sensenova-6.8-flash-lite}'
+    apiKey: '${AIEDU_AI_API_KEY:}'
+    apiMode: '${AIEDU_AI_API_MODE:chat}'
+    connectTimeout: '${AIEDU_AI_CONNECT_TIMEOUT:10000}'
+    readTimeout: '${AIEDU_AI_READ_TIMEOUT:120000}'
   pay:
     mock-enabled: false
     channel-secret: { }
     timestamp-tolerance: 300
+  attendance:
+    # 超过开课时间该分钟数仍未签到，记为迟到
+    late-minutes: '${AIEDU_ATTENDANCE_LATE_MINUTES:10}'
+  schedule:
+    # 每日滚动生成未来 N 天课时
+    generate-enabled: '${AIEDU_SCHEDULE_GENERATE_ENABLED:true}'
+    generate-days: '${AIEDU_SCHEDULE_GENERATE_DAYS:14}'
+    generate-cron: '${AIEDU_SCHEDULE_GENERATE_CRON:0 0 1 * * ?}'
+  assignment:
+    # 过截止时间自动关闭作业（默认每 10 分钟扫描一次）
+    close-enabled: '${AIEDU_ASSIGNMENT_CLOSE_ENABLED:true}'
+    close-cron: '${AIEDU_ASSIGNMENT_CLOSE_CRON:0 */10 * * * ?}'
+  warning:
+    # 学情预警定时扫描（默认每天凌晨 2 点）
+    scan-enabled: '${AIEDU_WARNING_SCAN_ENABLED:true}'
+    scan-cron: '${AIEDU_WARNING_SCAN_CRON:0 0 2 * * ?}'
   frontend:
     site-url: https://edu.example.com
     join-path: /ai-edu/student/join

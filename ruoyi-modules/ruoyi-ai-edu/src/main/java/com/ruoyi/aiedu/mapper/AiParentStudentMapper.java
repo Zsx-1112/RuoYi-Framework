@@ -22,4 +22,15 @@ public interface AiParentStudentMapper {
     int insertParentStudent(AiParentStudent record);
 
     int deleteParentStudent(Long id);
+
+    /**
+     * 校验用户是否存在（家长/学生绑定前置校验）。
+     */
+    int countSysUser(@Param("userId") Long userId);
+
+    /**
+     * 统计家长是否与某班级中的在班学生存在关联。
+     */
+    int countByParentAndClass(@Param("parentUserId") Long parentUserId,
+                              @Param("classId") Long classId);
 }

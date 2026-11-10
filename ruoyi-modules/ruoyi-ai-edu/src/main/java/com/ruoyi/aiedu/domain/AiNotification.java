@@ -15,6 +15,8 @@ public class AiNotification {
     private Date createTime;
     private String updateBy;
     private Date updateTime;
+    /** 非表字段：非管理员按当前用户过滤可见范围 */
+    private Long scopeUserId;
 
     public Long getNotificationId() {
         return notificationId;
@@ -110,5 +112,13 @@ public class AiNotification {
 
     public void setUpdateTime(Date updateTime) {
         this.updateTime = updateTime;
+    }
+
+    public Long getScopeUserId() {
+        return scopeUserId;
+    }
+
+    public void setScopeUserId(Long scopeUserId) {
+        this.scopeUserId = scopeUserId;
     }
 }

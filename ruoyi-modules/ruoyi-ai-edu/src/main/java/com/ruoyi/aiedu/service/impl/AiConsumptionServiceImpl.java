@@ -144,6 +144,61 @@ public class AiConsumptionServiceImpl implements IAiConsumptionService {
     }
 
     /**
+     * 按考勤结果同步扣课/退课（幂等）。
+     *
+     * @param studentUserId 学生ID
+     * @param classId       班级ID
+     * @param sessionId     课时ID
+     * @param shouldConsume 是否应扣课
+     * @param source        来源
+     * @return 实际发生变更的行数
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int syncLessonConsumption(Long studentUserId, Long classId, Long sessionId, boolean shouldConsume,
+                                     String source) {
+        AiConsumption existing = sessionId == null ? null
+                : consumptionMapper.selectByStudentAndSession(studentUserId, sessionId);
+        if (shouldConsume) {
+            // 已扣过则保持幂等，不重复扣减
+            return existing == null ? deductLesson(studentUserId, classId, sessionId, source) : 0;
+        }
+        if (existing == null) {
+            return 0;
+        }
+        int rows = classMemberMapper.refundLessonAtomic(studentUserId, classId);
+        if (rows == 0) {
+            throw new ServiceException(AiEduErrorCode.CONSUMPTION_RESTORE_FAILED.getMessage());
+        }
+        consumptionMapper.deleteConsumptionById(existing.getConsumptionId());
+        return rows;
+    }
+
+    /**
+     * 退还某节课产生的全部课时（取消课时）。
+     *
+     * @param sessionId 课时ID
+     * @return 退还条数
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int refundSessionConsumption(Long sessionId) {
+        if (sessionId == null) {
+            return 0;
+        }
+        List<AiConsumption> records = consumptionMapper.selectBySessionId(sessionId);
+        int count = 0;
+        for (AiConsumption record : records) {
+            int rows = classMemberMapper.refundLessonAtomic(record.getStudentUserId(), record.getClassId());
+            if (rows > 0) {
+                consumptionMapper.deleteConsumptionById(record.getConsumptionId());
+                count += rows;
+            }
+        }
+        return count;
+    }
+
+    /**
      * 退还一节课时（删除消耗记录并恢复课时数）。
      * <p>
      * 仅班级教师或管理员可执行，避免任意用户遍历 ID 刷课时。

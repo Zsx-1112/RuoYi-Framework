@@ -141,4 +141,11 @@
         from ai_edu_attendance
         where attendance_id = #{attendanceId}
     </delete>
+
+    <!-- 取消课时：清理该课时的考勤记录 -->
+    <delete id="deleteBySessionId">
+        delete
+        from ai_edu_attendance
+        where session_id = #{sessionId}
+    </delete>
 </mapper>

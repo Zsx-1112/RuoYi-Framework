@@ -9,6 +9,9 @@
         <result property="studentUserId" column="student_user_id"/>
         <result property="joinTime" column="join_time"/>
         <result property="status" column="status"/>
+        <result property="totalLessons" column="total_lessons"/>
+        <result property="usedLessons" column="used_lessons"/>
+        <result property="remainLessons" column="remain_lessons"/>
         <result property="createBy" column="create_by"/>
         <result property="createTime" column="create_time"/>
         <result property="updateBy" column="update_by"/>
@@ -26,6 +29,9 @@
                student_user_id,
                join_time,
                status,
+               total_lessons,
+               used_lessons,
+               remain_lessons,
                create_by,
                create_time,
                update_by,
@@ -53,6 +59,9 @@
                m.student_user_id,
                m.join_time,
                m.status,
+               m.total_lessons,
+               m.used_lessons,
+               m.remain_lessons,
                u.nick_name as student_nickname
         from ai_edu_class_member m
                  left join sys_user u on m.student_user_id = u.user_id
@@ -105,10 +114,12 @@
     </select>
 
     <insert id="insertAiClassMember" useGeneratedKeys="true" keyProperty="id">
-        insert into ai_edu_class_member (class_id, student_user_id, join_time, status, create_by, create_time,
-                                         update_by, update_time)
-        values (#{classId}, #{studentUserId}, #{joinTime}, #{status}, #{createBy}, #{createTime}, #{updateBy},
-                #{updateTime})
+        insert into ai_edu_class_member (class_id, student_user_id, join_time, status,
+                                         total_lessons, used_lessons, remain_lessons,
+                                         create_by, create_time, update_by, update_time)
+        values (#{classId}, #{studentUserId}, #{joinTime}, #{status},
+                coalesce(#{totalLessons}, 0), coalesce(#{usedLessons}, 0), coalesce(#{remainLessons}, 0),
+                #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
     </insert>
 
     <update id="updateStatusByClassAndStudent">
@@ -116,6 +127,16 @@
         set status = #{status}
         where class_id = #{classId}
           and student_user_id = #{studentUserId}
+    </update>
+
+    <!-- 班级解散：批量退班，保留课时流水供对账 -->
+    <update id="deactivateByClassId">
+        update ai_edu_class_member
+        set status      = 0,
+            update_by   = #{updateBy},
+            update_time = now()
+        where class_id = #{classId}
+          and status = 1
     </update>
     <select id="selectMemberStats" resultType="java.util.Map">
         select total_lessons, used_lessons, remain_lessons
@@ -142,5 +163,24 @@
         where student_user_id = #{studentUserId}
           and class_id = #{classId}
           and used_lessons &gt; 0
+    </update>
+
+    <!--
+      管理员/教师调整课时：changeLessons 为正表示充值，为负表示扣减。
+      - total_lessons + change >= used_lessons：总课时不能低于已用课时
+      - remain_lessons + change >= 0：剩余课时不能为负
+      change_type 仅用于审计，不参与余额计算。
+    -->
+    <update id="adjustLessonAtomic">
+        update ai_edu_class_member
+        set total_lessons  = total_lessons + #{changeLessons},
+            remain_lessons = remain_lessons + #{changeLessons},
+            update_by      = #{updateBy},
+            update_time    = now()
+        where class_id = #{classId}
+          and student_user_id = #{studentUserId}
+          and status = 1
+          and total_lessons + #{changeLessons} &gt;= used_lessons
+          and remain_lessons + #{changeLessons} &gt;= 0
     </update>
 </mapper>

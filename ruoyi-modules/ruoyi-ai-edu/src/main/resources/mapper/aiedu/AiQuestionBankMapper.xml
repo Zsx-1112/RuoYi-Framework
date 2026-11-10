@@ -43,6 +43,20 @@
             limit #{offset}, #{pageSize}
     </select>
 
+    <select id="selectByBankIdAndUserId" resultMap="AiQuestionBankResult">
+        select bank_id,
+               user_id,
+               question_record_id,
+               question_index,
+               question_json,
+               create_by,
+               create_time
+        from ai_edu_question_bank
+        where bank_id = #{bankId}
+          and user_id = #{userId}
+        limit 1
+    </select>
+
     <delete id="deleteByBankIdAndUserId">
         delete
         from ai_edu_question_bank

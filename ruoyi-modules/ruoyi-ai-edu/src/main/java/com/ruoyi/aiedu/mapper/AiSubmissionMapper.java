@@ -7,6 +7,7 @@ import java.util.Map;
 import org.apache.ibatis.annotations.Param;
 
 import com.ruoyi.aiedu.domain.AiSubmission;
+import com.ruoyi.aiedu.domain.vo.AiSubmissionVO;
 
 /**
  * 作业提交 Mapper。
@@ -20,6 +21,16 @@ public interface AiSubmissionMapper {
                                               @Param("studentUserId") Long studentUserId);
 
     List<AiSubmission> selectByAssignmentId(@Param("assignmentId") Long assignmentId);
+
+    /**
+     * 教师批改看板：以班级在班学生为主表左连接提交记录。
+     * <p>未提交学生的 {@code submissionId} 为 null，用于展示「未交名单」。</p>
+     *
+     * @param assignmentId 作业ID
+     * @param classId      作业所属班级
+     * @return 学生 + 提交记录
+     */
+    List<AiSubmissionVO> selectBoard(@Param("assignmentId") Long assignmentId, @Param("classId") Long classId);
 
     List<AiSubmission> selectByStudentUserId(@Param("studentUserId") Long studentUserId);
 
@@ -35,6 +46,38 @@ public interface AiSubmissionMapper {
     int updateReviewResult(@Param("submissionId") Long submissionId, @Param("finalScore") Integer finalScore,
                            @Param("teacherComment") String teacherComment, @Param("reviewTime") Date reviewTime,
                            @Param("updateBy") String updateBy, @Param("updateTime") Date updateTime);
+
+    /**
+     * 打回重做：状态置 3，清空 AI/教师评分与批改时间，评语改为打回原因。
+     *
+     * @param submissionId     提交ID
+     * @param teacherComment   打回原因
+     * @param updateBy         操作人
+     * @param updateTime       操作时间
+     * @return 影响行数（0 表示当前状态不可打回）
+     */
+    int updateRejectResult(@Param("submissionId") Long submissionId,
+                           @Param("teacherComment") String teacherComment,
+                           @Param("updateBy") String updateBy,
+                           @Param("updateTime") Date updateTime);
+
+    /**
+     * 重新提交：覆盖作答并清空上一轮的 AI/教师评分与评语，避免旧分数残留。
+     *
+     * @param submissionId  提交ID
+     * @param answerContent 作答内容
+     * @param attachUrl     附件链接
+     * @param submitTime    提交时间
+     * @param updateBy      操作人
+     * @param updateTime    操作时间
+     * @return 影响行数
+     */
+    int updateForResubmit(@Param("submissionId") Long submissionId,
+                          @Param("answerContent") String answerContent,
+                          @Param("attachUrl") String attachUrl,
+                          @Param("submitTime") Date submitTime,
+                          @Param("updateBy") String updateBy,
+                          @Param("updateTime") Date updateTime);
 
     int countByAssignmentAndStatus(@Param("assignmentId") Long assignmentId,
                                    @Param("reviewStatus") Integer reviewStatus);

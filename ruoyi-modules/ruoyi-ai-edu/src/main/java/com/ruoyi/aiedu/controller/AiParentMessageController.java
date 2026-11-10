@@ -6,6 +6,7 @@ import com.ruoyi.common.core.web.domain.AjaxResult;
 import com.ruoyi.common.security.utils.SecurityUtils;
 import com.ruoyi.aiedu.domain.AiParentMessage;
 import com.ruoyi.aiedu.domain.dto.AiParentMessageSendDTO;
+import com.ruoyi.aiedu.limiter.AiRateLimiter;
 import com.ruoyi.aiedu.service.IAiParentMessageService;
 import org.springframework.web.bind.annotation.*;
 import jakarta.validation.Valid;
@@ -17,9 +18,11 @@ import java.util.Objects;
 public class AiParentMessageController extends BaseController {
 
     private final IAiParentMessageService messageService;
+    private final AiRateLimiter aiRateLimiter;
 
-    public AiParentMessageController(IAiParentMessageService messageService) {
+    public AiParentMessageController(IAiParentMessageService messageService, AiRateLimiter aiRateLimiter) {
         this.messageService = messageService;
+        this.aiRateLimiter = aiRateLimiter;
     }
 
     @GetMapping("/contacts/{userId}")
@@ -48,6 +51,7 @@ public class AiParentMessageController extends BaseController {
 
     @PostMapping
     public AjaxResult send(@Valid @RequestBody AiParentMessageSendDTO dto) {
+        aiRateLimiter.enter("ai:message:send");
         AiParentMessage message = new AiParentMessage();
         message.setClassId(dto.getClassId());
         // 发送方强制取当前登录用户，禁止客户端伪造 senderId

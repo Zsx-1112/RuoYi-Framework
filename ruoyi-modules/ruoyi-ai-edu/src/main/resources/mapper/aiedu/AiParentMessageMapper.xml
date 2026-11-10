@@ -100,7 +100,7 @@
                (select create_time from ai_edu_parent_message
                 where (sender_id = #{userId} and receiver_id = u.user_id)
             or (sender_id = u.user_id and receiver_id = #{userId})
-            order by create_time desc limit 1) as lastTime, (select count (*) from ai_edu_parent_message
+            order by create_time desc limit 1) as lastTime, (select count(*) from ai_edu_parent_message
             where sender_id = u.user_id and receiver_id =
                #{userId} and is_read = '0') as unreadCount
         from sys_user u

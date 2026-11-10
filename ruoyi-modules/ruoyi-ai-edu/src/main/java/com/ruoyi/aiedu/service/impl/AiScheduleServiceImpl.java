@@ -1,7 +1,10 @@
 package com.ruoyi.aiedu.service.impl;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
@@ -32,7 +35,9 @@ import com.ruoyi.common.core.web.page.PageDomain;
 import com.ruoyi.common.core.web.page.TableSupport;
 import com.ruoyi.common.security.utils.SecurityUtils;
 import com.ruoyi.aiedu.mapper.AiClassMapper;
+import com.ruoyi.aiedu.mapper.AiClassSessionMapper;
 import com.ruoyi.aiedu.mapper.AiScheduleMapper;
+import com.ruoyi.aiedu.service.IAiClassSessionService;
 import com.ruoyi.aiedu.service.IAiScheduleService;
 
 @Service
@@ -65,16 +70,24 @@ public class AiScheduleServiceImpl implements IAiScheduleService {
 
     private final AiClassMapper classMapper;
 
+    private final AiClassSessionMapper sessionMapper;
+
+    private final IAiClassSessionService sessionService;
+
     private final AiScheduleEsRepository scheduleEsRepository;
 
     private final ElasticsearchOperations elasticsearchOperations;
 
     public AiScheduleServiceImpl(AiScheduleMapper scheduleMapper,
                                  AiClassMapper classMapper,
+                                 AiClassSessionMapper sessionMapper,
+                                 IAiClassSessionService sessionService,
                                  AiScheduleEsRepository scheduleEsRepository,
                                  ElasticsearchOperations elasticsearchOperations) {
         this.scheduleMapper = scheduleMapper;
         this.classMapper = classMapper;
+        this.sessionMapper = sessionMapper;
+        this.sessionService = sessionService;
         this.scheduleEsRepository = scheduleEsRepository;
         this.elasticsearchOperations = elasticsearchOperations;
     }
@@ -492,23 +505,37 @@ public class AiScheduleServiceImpl implements IAiScheduleService {
         Long currentUserId = requireCurrentUserId();
         AiScheduleVO existing = scheduleMapper.selectScheduleById(schedule.getScheduleId());
         requireScheduleOwner(currentUserId, existing);
+        mergeMissingFields(schedule, existing);
         requireClassTeacher(currentUserId, schedule.getClassId());
         if (!isAdmin(currentUserId)) {
             schedule.setTeacherUserId(currentUserId);
-        } else if (schedule.getTeacherUserId() == null && existing != null) {
-            schedule.setTeacherUserId(existing.getTeacherUserId());
         }
+        // 修改前做冲突校验（scheduleId 已存在，SQL 会排除自身）
+        if (scheduleMapper.countTimeConflict(schedule) > 0) {
+            throw new ServiceException(AiEduErrorCode.SCHEDULE_TIME_CONFLICT.getMessage());
+        }
+        boolean weekdayChanged = !Objects.equals(existing.getWeekday(), schedule.getWeekday());
+        boolean classChanged = !Objects.equals(existing.getClassId(), schedule.getClassId());
         int result = scheduleMapper.updateSchedule(schedule);
-        // ES 同步放到事务提交后执行
         if (result > 0) {
             Long scheduleId = schedule.getScheduleId();
+            Date today = java.sql.Date.valueOf(LocalDate.now());
+            if (weekdayChanged || classChanged) {
+                // 上课日/班级变化：未来未开始的课时直接重建，避免旧日期残留
+                sessionMapper.deleteFutureScheduledBySchedule(scheduleId, today);
+                sessionService.generateSessionsFromSchedule(scheduleId);
+            } else {
+                // 时间/地点/教师变化：同步未来未开始的课时
+                sessionMapper.updateFutureSessionsBySchedule(scheduleId, today, schedule.getStartTime(),
+                        schedule.getEndTime(), schedule.getLocation(), schedule.getTeacherUserId());
+            }
             runAfterCommit(() -> syncSingleToEs(scheduleId));
         }
         return result;
     }
 
     /**
-     * 删除课程安排，同时从ES中删除。
+     * 删除课程安排：删除未来未开始的课时，并停用排课（保留历史课时关联）。
      *
      * @param scheduleId 课程安排ID
      * @return 影响行数
@@ -520,12 +547,57 @@ public class AiScheduleServiceImpl implements IAiScheduleService {
         Long currentUserId = requireCurrentUserId();
         AiScheduleVO existing = scheduleMapper.selectScheduleById(scheduleId);
         requireScheduleOwner(currentUserId, existing);
-        int result = scheduleMapper.deleteScheduleById(scheduleId);
+        // 未来课时可以安全删除；已开课/已完成课时保留，排课改为停用而不是硬删除
+        Date today = java.sql.Date.valueOf(LocalDate.now());
+        sessionMapper.deleteFutureScheduledBySchedule(scheduleId, today);
+        int result = scheduleMapper.disableSchedule(scheduleId);
         // ES 删除放到事务提交后执行：回滚时不应从 ES 移除数据
         if (result > 0) {
             runAfterCommit(() -> deleteFromEs(scheduleId));
         }
         return result;
+    }
+
+    /**
+     * 局部更新时用数据库现值补齐未传字段，避免全列覆盖把数据写成 NULL。
+     */
+    private void mergeMissingFields(AiSchedule target, AiSchedule existing) {
+        if (existing == null) {
+            return;
+        }
+        if (target.getClassId() == null) {
+            target.setClassId(existing.getClassId());
+        }
+        if (target.getSemesterId() == null) {
+            target.setSemesterId(existing.getSemesterId());
+        }
+        if (target.getTeacherUserId() == null) {
+            target.setTeacherUserId(existing.getTeacherUserId());
+        }
+        if (target.getSubject() == null) {
+            target.setSubject(existing.getSubject());
+        }
+        if (target.getWeekday() == null) {
+            target.setWeekday(existing.getWeekday());
+        }
+        if (target.getLessonSlot() == null) {
+            target.setLessonSlot(existing.getLessonSlot());
+        }
+        if (target.getStartTime() == null) {
+            target.setStartTime(existing.getStartTime());
+        }
+        if (target.getEndTime() == null) {
+            target.setEndTime(existing.getEndTime());
+        }
+        if (target.getLocation() == null) {
+            target.setLocation(existing.getLocation());
+        }
+        if (target.getRepeatType() == null) {
+            target.setRepeatType(existing.getRepeatType());
+        }
+        if (target.getStatus() == null) {
+            target.setStatus(existing.getStatus());
+        }
     }
 
     /**

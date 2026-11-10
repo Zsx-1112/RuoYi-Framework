@@ -19,4 +19,13 @@ public interface AiQuestionBankMapper {
                                         @Param("pageSize") int pageSize);
 
     int deleteByBankIdAndUserId(@Param("bankId") Long bankId, @Param("userId") Long userId);
+
+    /**
+     * 按主键查询题库条目（同时校验归属），用于布置作业时确认来源属于当前教师。
+     *
+     * @param bankId 题库条目ID
+     * @param userId 用户ID
+     * @return 题库条目，不存在或不属于该用户时返回 null
+     */
+    AiQuestionBank selectByBankIdAndUserId(@Param("bankId") Long bankId, @Param("userId") Long userId);
 }

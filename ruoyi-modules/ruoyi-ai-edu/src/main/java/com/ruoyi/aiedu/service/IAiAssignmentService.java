@@ -4,6 +4,7 @@ import java.util.List;
 
 import com.ruoyi.aiedu.domain.dto.AiAssignmentPublishDTO;
 import com.ruoyi.aiedu.domain.dto.AiAssignmentUpdateDTO;
+import com.ruoyi.aiedu.domain.dto.AiSubmissionRejectDTO;
 import com.ruoyi.aiedu.domain.dto.AiSubmissionReviewDTO;
 import com.ruoyi.aiedu.domain.dto.AiSubmissionSubmitDTO;
 import com.ruoyi.aiedu.domain.vo.AiAssignmentVO;
@@ -28,9 +29,14 @@ public interface IAiAssignmentService {
     List<AiAssignmentVO> teacherAssignments(Long teacherUserId, Long classId);
 
     /**
-     * 作业详情。
+     * 作业详情（教师）。
      */
     AiAssignmentVO assignmentDetail(Long teacherUserId, Long assignmentId);
+
+    /**
+     * 作业详情（学生）：需为该班在班成员，返回来源内容供作答。
+     */
+    AiAssignmentVO studentAssignmentDetail(Long studentUserId, Long assignmentId);
 
     /**
      * 教师撤回作业（软删）。
@@ -43,7 +49,7 @@ public interface IAiAssignmentService {
     AiAssignmentVO updateAssignment(Long teacherUserId, String username, AiAssignmentUpdateDTO dto);
 
     /**
-     * 教师查看某次作业的所有提交。
+     * 教师查看某次作业的批改看板：包含未提交学生（submissionId 为 null）。
      */
     List<AiSubmissionVO> assignmentSubmissions(Long teacherUserId, Long assignmentId);
 
@@ -51,6 +57,11 @@ public interface IAiAssignmentService {
      * 教师批改提交。
      */
     AiSubmissionVO review(Long teacherUserId, String username, AiSubmissionReviewDTO dto);
+
+    /**
+     * 教师打回提交，学生可修改后重新提交。
+     */
+    AiSubmissionVO reject(Long teacherUserId, String username, AiSubmissionRejectDTO dto);
 
     // ---- 学生侧 ----
 
@@ -74,4 +85,11 @@ public interface IAiAssignmentService {
      * 学生查看自己的提交。
      */
     AiSubmissionVO mySubmission(Long studentUserId, Long assignmentId);
+
+    /**
+     * 关闭所有已过截止时间的作业（定时任务调用）。
+     *
+     * @return 被关闭的作业数
+     */
+    int closeExpiredAssignments();
 }

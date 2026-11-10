@@ -26,6 +26,11 @@ public class AiAssignmentVO {
     private Integer totalMembers;
     private Integer submittedCount;
     private Integer reviewedCount;
+    /**
+     * 来源内容（题目列表 / 教案 / 作文批改结果），仅详情接口填充。
+     * <p>学生端据此渲染题目，教师端据此做客观题自动批改。</p>
+     */
+    private Object sourceData;
 
     public Long getAssignmentId() {
         return assignmentId;
@@ -145,6 +150,14 @@ public class AiAssignmentVO {
 
     public void setReviewedCount(Integer reviewedCount) {
         this.reviewedCount = reviewedCount;
+    }
+
+    public Object getSourceData() {
+        return sourceData;
+    }
+
+    public void setSourceData(Object sourceData) {
+        this.sourceData = sourceData;
     }
 
     // -------- 学生端专属（仅 myList 端填充） --------

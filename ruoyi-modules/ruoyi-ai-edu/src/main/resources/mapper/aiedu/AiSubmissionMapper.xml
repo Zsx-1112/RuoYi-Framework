@@ -60,6 +60,47 @@
         order by submit_time asc
     </select>
 
+    <!-- 批改看板：班级学生左连接提交记录，未提交学生也会返回一行 -->
+    <resultMap id="AiSubmissionBoardResult" type="com.ruoyi.aiedu.domain.vo.AiSubmissionVO">
+        <id property="submissionId" column="submission_id"/>
+        <result property="assignmentId" column="assignment_id"/>
+        <result property="studentUserId" column="student_user_id"/>
+        <result property="studentNickname" column="student_nickname"/>
+        <result property="answerContent" column="answer_content"/>
+        <result property="attachUrl" column="attach_url"/>
+        <result property="submitTime" column="submit_time"/>
+        <result property="reviewStatus" column="review_status"/>
+        <result property="aiScore" column="ai_score"/>
+        <result property="aiComment" column="ai_comment"/>
+        <result property="finalScore" column="final_score"/>
+        <result property="teacherComment" column="teacher_comment"/>
+        <result property="reviewTime" column="review_time"/>
+    </resultMap>
+
+    <select id="selectBoard" resultMap="AiSubmissionBoardResult">
+        select m.student_user_id,
+               u.nick_name as student_nickname,
+               s.submission_id,
+               s.assignment_id,
+               s.answer_content,
+               s.attach_url,
+               s.submit_time,
+               s.review_status,
+               s.ai_score,
+               s.ai_comment,
+               s.final_score,
+               s.teacher_comment,
+               s.review_time
+        from ai_edu_class_member m
+                 left join ai_edu_class_submission s
+                           on s.assignment_id = #{assignmentId}
+                               and s.student_user_id = m.student_user_id
+                 left join sys_user u on u.user_id = m.student_user_id
+        where m.class_id = #{classId}
+          and m.status = 1
+        order by (s.submit_time is null) asc, s.submit_time asc, m.join_time asc
+    </select>
+
     <select id="selectByStudentUserId" resultMap="AiSubmissionResult">
         <include refid="selectAiSubmissionVo"/>
         where student_user_id = #{studentUserId}
@@ -102,6 +143,38 @@
             teacher_comment = #{teacherComment},
             review_status   = 2,
             review_time     = #{reviewTime},
+            update_by       = #{updateBy},
+            update_time     = #{updateTime}
+        where submission_id = #{submissionId}
+    </update>
+
+    <!-- 打回重做：清空上一轮评分，评语位置写打回原因 -->
+    <update id="updateRejectResult">
+        update ai_edu_class_submission
+        set review_status   = 3,
+            final_score     = null,
+            review_time     = null,
+            ai_score        = null,
+            ai_comment      = null,
+            teacher_comment = #{teacherComment},
+            update_by       = #{updateBy},
+            update_time     = #{updateTime}
+        where submission_id = #{submissionId}
+          and review_status in (1, 2)
+    </update>
+
+    <!-- 重新提交：覆盖作答并清空旧评分与评语 -->
+    <update id="updateForResubmit">
+        update ai_edu_class_submission
+        set answer_content  = #{answerContent},
+            attach_url      = #{attachUrl},
+            submit_time     = #{submitTime},
+            review_status   = 1,
+            ai_score        = null,
+            ai_comment      = null,
+            final_score     = null,
+            teacher_comment = null,
+            review_time     = null,
             update_by       = #{updateBy},
             update_time     = #{updateTime}
         where submission_id = #{submissionId}

@@ -7,9 +7,12 @@ import com.ruoyi.aiedu.domain.AiClassSession;
 import com.ruoyi.common.security.annotation.RequiresPermissions;
 import com.ruoyi.aiedu.domain.dto.AiClassSessionStartDTO;
 import com.ruoyi.aiedu.service.IAiClassSessionService;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
+import com.ruoyi.common.security.utils.SecurityUtils;
 import jakarta.validation.Valid;
 
+import java.util.Date;
 import java.util.List;
 
 @RestController
@@ -58,5 +61,32 @@ public class AiClassSessionController extends BaseController {
     @PostMapping("/{sessionId}/cancel")
     public AjaxResult cancel(@PathVariable Long sessionId) {
         return toAjax(sessionService.cancelSession(sessionId));
+    }
+
+    /**
+     * 学生/家长课表。
+     */
+    @GetMapping("/student/list")
+    public AjaxResult studentList(@RequestParam(required = false) Long classId,
+                                  @RequestParam(required = false)
+                                  @DateTimeFormat(pattern = "yyyy-MM-dd") Date date) {
+        return success(sessionService.selectStudentSessionList(SecurityUtils.getUserId(), classId, date));
+    }
+
+    /**
+     * 学生/家长课时详情。
+     */
+    @GetMapping("/student/{sessionId}")
+    public AjaxResult studentDetail(@PathVariable Long sessionId) {
+        return success(sessionService.selectStudentSessionById(sessionId, SecurityUtils.getUserId()));
+    }
+
+    /**
+     * 管理员/教师手动触发滚动生成（便于验证，不必等到定时任务）。
+     */
+    @RequiresPermissions("aiedu:schedule:generate")
+    @PostMapping("/generate-all")
+    public AjaxResult generateAll() {
+        return success(sessionService.generateRollingSessions());
     }
 }

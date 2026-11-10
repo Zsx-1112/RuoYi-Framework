@@ -22,6 +22,12 @@ public class AiClassVO {
     private Integer memberCount;
     private Integer assignmentCount;
     private Date createTime;
+    /** 学生视角：该学生在本班的总课时 */
+    private Integer totalLessons;
+    /** 学生视角：该学生在本班已消耗课时 */
+    private Integer usedLessons;
+    /** 学生视角：该学生在本班剩余课时 */
+    private Integer remainLessons;
 
     public Long getClassId() {
         return classId;
@@ -101,6 +107,30 @@ public class AiClassVO {
 
     public void setAssignmentCount(Integer assignmentCount) {
         this.assignmentCount = assignmentCount;
+    }
+
+    public Integer getTotalLessons() {
+        return totalLessons;
+    }
+
+    public void setTotalLessons(Integer totalLessons) {
+        this.totalLessons = totalLessons;
+    }
+
+    public Integer getUsedLessons() {
+        return usedLessons;
+    }
+
+    public void setUsedLessons(Integer usedLessons) {
+        this.usedLessons = usedLessons;
+    }
+
+    public Integer getRemainLessons() {
+        return remainLessons;
+    }
+
+    public void setRemainLessons(Integer remainLessons) {
+        this.remainLessons = remainLessons;
     }
 
     public Date getCreateTime() {

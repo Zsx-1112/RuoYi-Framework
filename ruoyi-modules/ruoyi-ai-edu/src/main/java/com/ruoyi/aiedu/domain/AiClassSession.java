@@ -1,9 +1,12 @@
 package com.ruoyi.aiedu.domain;
 
 import java.util.Date;
+import java.util.List;
 
 public class AiClassSession {
     private Long sessionId;
+    /** 非表字段：学生/家长课表按多个班级过滤 */
+    private List<Long> classIds;
     private Long scheduleId;
     private Long classId;
     private Long teacherUserId;
@@ -26,6 +29,14 @@ public class AiClassSession {
 
     public void setSessionId(Long sessionId) {
         this.sessionId = sessionId;
+    }
+
+    public List<Long> getClassIds() {
+        return classIds;
+    }
+
+    public void setClassIds(List<Long> classIds) {
+        this.classIds = classIds;
     }
 
     public Long getScheduleId() {

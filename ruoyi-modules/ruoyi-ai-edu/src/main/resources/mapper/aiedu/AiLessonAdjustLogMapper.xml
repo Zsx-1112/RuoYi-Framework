@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiLessonAdjustLogMapper">
+    <resultMap id="AiLessonAdjustLogResult" type="com.ruoyi.aiedu.domain.AiLessonAdjustLog">
+        <id property="id" column="id"/>
+        <result property="classId" column="class_id"/>
+        <result property="studentUserId" column="student_user_id"/>
+        <result property="changeLessons" column="change_lessons"/>
+        <result property="beforeTotal" column="before_total"/>
+        <result property="beforeUsed" column="before_used"/>
+        <result property="beforeRemain" column="before_remain"/>
+        <result property="afterTotal" column="after_total"/>
+        <result property="afterUsed" column="after_used"/>
+        <result property="afterRemain" column="after_remain"/>
+        <result property="changeType" column="change_type"/>
+        <result property="remark" column="remark"/>
+        <result property="operatorId" column="operator_id"/>
+        <result property="createTime" column="create_time"/>
+    </resultMap>
+
+    <insert id="insertLog" useGeneratedKeys="true" keyProperty="id">
+        insert into ai_edu_lesson_adjust_log (class_id, student_user_id, change_lessons,
+                                              before_total, before_used, before_remain,
+                                              after_total, after_used, after_remain,
+                                              change_type, remark, operator_id, create_time)
+        values (#{classId}, #{studentUserId}, #{changeLessons},
+                #{beforeTotal}, #{beforeUsed}, #{beforeRemain},
+                #{afterTotal}, #{afterUsed}, #{afterRemain},
+                #{changeType}, #{remark}, #{operatorId}, now())
+    </insert>
+
+    <select id="selectLogs" resultMap="AiLessonAdjustLogResult">
+        select id, class_id, student_user_id, change_lessons,
+               before_total, before_used, before_remain,
+               after_total, after_used, after_remain,
+               change_type, remark, operator_id, create_time
+        from ai_edu_lesson_adjust_log
+        where class_id = #{classId}
+          and student_user_id = #{studentUserId}
+        order by create_time desc, id desc
+    </select>
+</mapper>

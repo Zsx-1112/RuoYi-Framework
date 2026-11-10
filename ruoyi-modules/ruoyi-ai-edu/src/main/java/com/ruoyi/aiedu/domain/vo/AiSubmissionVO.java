@@ -17,7 +17,7 @@ public class AiSubmissionVO {
     private String attachUrl;
     private Date submitTime;
     /**
-     * 0未提交 1已提交 2已批改
+     * 0未提交 1已提交 2已批改 3已打回（需重做）
      */
     private Integer reviewStatus;
     private String reviewStatusName;

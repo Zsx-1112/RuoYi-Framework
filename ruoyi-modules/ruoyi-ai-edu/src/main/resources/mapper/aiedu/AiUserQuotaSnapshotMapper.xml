@@ -73,6 +73,15 @@
         where snapshot_id = #{snapshotId}
     </update>
 
+    <update id="updateSnapshotTotalKeepingUsed">
+        update ai_edu_user_quota_snapshot
+        set quota_total  = #{quotaTotal},
+            remain_count = greatest(#{quotaTotal} - used_count, 0),
+            update_by    = #{updateBy},
+            update_time  = #{updateTime}
+        where snapshot_id = #{snapshotId}
+    </update>
+
     <update id="consumeQuotaAtomic">
         update ai_edu_user_quota_snapshot
         set used_count        = used_count + 1,

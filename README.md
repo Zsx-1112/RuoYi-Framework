@@ -68,10 +68,10 @@
 - **套餐与订单**：课时套餐配置、下单、支付回调、退款、课时消耗记录
 - **教务排课**：学期管理、课程与班级、课表排期、调课与冲突检测
 - **考勤与课时**：课堂签到、请假、课时自动扣减（含并发幂等保护）
-- **作业与批改**：作业发布、提交、批改反馈、优秀作业模板
+- **作业与批改**：作业发布、提交、批改反馈、优秀作业模板；过截止时间自动关闭、打回重做、未交名单
 - **AI 辅助**：AI 出题、作业预审、课程与教案辅助生成（未配置 API Key 时自动降级）
-- **家校沟通**：家长消息、通知公告、教师订阅推送、学生成长档案
-- **预警与看板**：出勤/续费/成绩等预警规则，经营与教学看板统计
+- **家校沟通**：家长消息、通知公告（学生/家长我的通知、未读数与已读回执、教师查看已读人数）、教师订阅推送、学生成长档案
+- **预警与看板**：出勤/续费/成绩等预警规则，定时扫描生成预警并推送教师，支持已读/处理/误报；经营与教学看板统计
 
 ### 流程审批
 
@@ -231,16 +231,18 @@ docker compose up -d ruoyi-elasticsearch
 
 | 顺序 | 脚本 | 是否必需 | 说明 |
 |:---:|:---|:---:|:---|
-| 1 | `sql/20260922/ry-cloud.sql` | **必需** | 全量库结构 + 基础数据（100 张表：`sys_*`/`gen_*` 19 张、Flowable `act_*`/`flw_*` 与 workflow `wf_*` 54 张、`ai_edu_*` 25 张等）。约 810KB，用 Navicat/DBeaver 导入 |
+| 1 | `sql/20260922/ry-cloud.sql` | **必需** | 全量库结构 + 基础数据（101 张表：`sys_*`/`gen_*` 19 张、Flowable `act_*`/`flw_*` 与 workflow `wf_*` 54 张、`ai_edu_*` 26 张等）。约 810KB，用 Navicat/DBeaver 导入 |
 | 2 | `sql/ry_workflow_fix_20260930.sql` | **必需** | workflow 索引迁移。**跳过会导致 `ruoyi-workflow` 拒绝启动**，脚本幂等可重复执行 |
 | 3 | `sql/ry_aiedu_security_fix_20261009.sql` | **必需** | AI 教育安全修复：补齐课时消耗唯一约束、订正排课状态空值。幂等可重复执行 |
-| 4 | `sql/quartz.sql` | 可选 | 仅当启用 Quartz JDBC 任务存储时需要，默认使用内存存储，**不需要** |
+| 4 | `sql/ry_aiedu_phase01_20261110.sql` | **必需** | AI 教育阶段 0+1：收回普通角色后台权限、新增课时调整流水表与 `aiedu:lesson:adjust` 权限、兜底消课唯一约束。幂等可重复执行 |
+| 5 | `sql/ry_aiedu_notification_20261110.sql` | **必需**（已初始化环境） | 通知闭环：新增 `ai_edu_notification_read` 已读表。全量脚本已包含该表，仅升级旧库时需要。幂等可重复执行 |
+| 6 | `sql/quartz.sql` | 可选 | 仅当启用 Quartz JDBC 任务存储时需要，默认使用内存存储，**不需要** |
 
 再执行到 **`ry-config`** 库：
 
 | 顺序 | 脚本 | 是否必需 | 说明 |
 |:---:|:---|:---:|:---|
-| 5 | `sql/20260922/ry-config.sql` | **必需** | Nacos 配置数据（含 10 个 Data ID） |
+| 6 | `sql/20260922/ry-config.sql` | **必需** | Nacos 配置数据（含 10 个 Data ID） |
 
 > **⚠️ 不要执行这些脚本：**
 > - `sql/ry_20260417.sql` —— 已被 `ry-cloud.sql` 取代，且会 `DROP TABLE` 覆盖已有数据
@@ -365,7 +367,7 @@ proxy_pass   http://localhost:8089/;       # 第 28 行，原为 192.168.40.235:
 | 班级考勤 | `AiClassController`、`AiAttendanceController` | 班级成员、签到、请假 |
 | 作业批改 | `AiAssignmentController`、`AiEssayController`、`AiFeedbackController`、`AiTemplateController` | 作业发布、提交、批改与模板 |
 | AI 能力 | `AiQuestionController` | AI 出题；`aiedu.ai.enabled=false` 时自动降级 |
-| 家校沟通 | `AiParentMessageController`、`AiNotificationController`、`AiTeacherNotifyController` | 家长消息、通知、教师订阅推送 |
+| 家校沟通 | `AiParentMessageController`、`AiNotificationController`、`AiTeacherNotifyController` | 家长消息（同班关系校验 + 限频）、通知发布/我的通知/已读回执、教师订阅推送 |
 | 预警与看板 | `AiWarningRuleController`、`AiWarningRecordController`、`AiDashboardController` | 预警规则、预警记录、经营看板 |
 | 管理端 | `AiAdminOrderController`、`AiHistoryController` | 订单管理、历史记录 |
 

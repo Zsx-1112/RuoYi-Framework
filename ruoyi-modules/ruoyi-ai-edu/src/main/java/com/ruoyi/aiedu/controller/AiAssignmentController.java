@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.ruoyi.aiedu.domain.dto.AiAssignmentPublishDTO;
 import com.ruoyi.aiedu.domain.dto.AiAssignmentUpdateDTO;
+import com.ruoyi.aiedu.domain.dto.AiSubmissionRejectDTO;
 import com.ruoyi.aiedu.domain.dto.AiSubmissionReviewDTO;
 import com.ruoyi.aiedu.domain.dto.AiSubmissionSubmitDTO;
 import com.ruoyi.aiedu.domain.vo.AiAssignmentVO;
@@ -86,6 +87,27 @@ public class AiAssignmentController extends BaseController {
         return success(aiAssignmentService.review(SecurityUtils.getUserId(), SecurityUtils.getUsername(), dto));
     }
 
+    /**
+     * 打回提交：学生可修改后重新提交，上一轮评分作废。
+     */
+    @Log(title = "作业打回", businessType = BusinessType.UPDATE)
+    @PostMapping("/teacher/assignment/submission/reject")
+    public AjaxResult reject(@Validated @RequestBody AiSubmissionRejectDTO dto) {
+        return success(aiAssignmentService.reject(SecurityUtils.getUserId(), SecurityUtils.getUsername(), dto));
+    }
+
+    /**
+     * 手动触发截止扫描（管理员/运维用，正常由定时任务执行）。
+     */
+    @Log(title = "作业自动截止", businessType = BusinessType.UPDATE)
+    @PostMapping("/teacher/assignment/close-expired")
+    public AjaxResult closeExpired() {
+        if (!SecurityUtils.isAdmin(SecurityUtils.getUserId())) {
+            return error("仅管理员可手动触发");
+        }
+        return success(aiAssignmentService.closeExpiredAssignments());
+    }
+
     // -------------------- 学生侧 --------------------
 
     @GetMapping("/student/assignment/activeList")
@@ -101,6 +123,14 @@ public class AiAssignmentController extends BaseController {
     @PostMapping("/student/assignment/submit")
     public AjaxResult submit(@Validated @RequestBody AiSubmissionSubmitDTO dto) {
         return success(aiAssignmentService.submit(SecurityUtils.getUserId(), SecurityUtils.getUsername(), dto));
+    }
+
+    /**
+     * 学生查看作业详情（含题目等内容），需为该班在班成员。
+     */
+    @GetMapping("/student/assignment/{assignmentId}")
+    public AjaxResult studentDetail(@PathVariable Long assignmentId) {
+        return success(aiAssignmentService.studentAssignmentDetail(SecurityUtils.getUserId(), assignmentId));
     }
 
     @GetMapping("/student/assignment/{assignmentId}/mine")

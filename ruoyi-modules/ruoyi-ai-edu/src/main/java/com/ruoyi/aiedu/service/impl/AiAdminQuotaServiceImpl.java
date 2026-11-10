@@ -26,11 +26,8 @@ public class AiAdminQuotaServiceImpl implements IAiAdminQuotaService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public int adjustQuota(Long snapshotId, Integer newTotal, String username) {
-        AiUserQuotaSnapshot snap = new AiUserQuotaSnapshot();
-        snap.setSnapshotId(snapshotId);
-        snap.setQuotaTotal(newTotal);
-        snap.setUpdateBy(username);
-        snap.setUpdateTime(DateUtils.getNowDate());
-        return aiUserQuotaSnapshotMapper.updateSnapshotTotal(snapshotId, newTotal, newTotal, username, DateUtils.getNowDate());
+        // 不能把 remain_count 直接设为 newTotal：必须保留 used_count，否则已用次数会被清零
+        return aiUserQuotaSnapshotMapper.updateSnapshotTotalKeepingUsed(
+                snapshotId, newTotal, username, DateUtils.getNowDate());
     }
 }

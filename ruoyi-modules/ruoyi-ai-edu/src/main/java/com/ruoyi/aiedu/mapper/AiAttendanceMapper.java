@@ -41,5 +41,10 @@ public interface AiAttendanceMapper {
 
     int deleteAttendanceById(Long attendanceId);
 
+    /**
+     * 删除某节课的全部考勤记录（取消课时）。
+     */
+    int deleteBySessionId(@Param("sessionId") Long sessionId);
+
     int countBySessionAndStatus(@Param("sessionId") Long sessionId, @Param("status") AttendanceStatus status);
 }

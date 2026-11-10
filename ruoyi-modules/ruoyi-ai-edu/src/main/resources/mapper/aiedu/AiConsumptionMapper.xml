@@ -75,6 +75,12 @@
     </delete>
 
     <!-- 幂等预检：同一学生在同一课时上只允许扣一次 -->
+    <select id="selectBySessionId" resultMap="AiConsumptionResult">
+        select consumption_id, student_user_id, class_id, session_id, consumed_at, source
+        from ai_edu_consumption
+        where session_id = #{sessionId}
+    </select>
+
     <select id="selectByStudentAndSession" resultMap="AiConsumptionResult">
         <include refid="selectAiConsumptionVo"/>
         where student_user_id = #{studentUserId}

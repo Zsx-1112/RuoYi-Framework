@@ -86,6 +86,7 @@
                                 and m.student_user_id = #{studentUserId}
                                 and m.status = 1
         where a.status = 1
+          and (a.deadline is null or a.deadline &gt; #{now})
         order by a.deadline asc, a.publish_time desc
     </select>
 
@@ -110,6 +111,7 @@
                             on m.class_id = a.class_id
                                 and m.student_user_id = #{studentUserId}
                                 and m.status = 1
+        where a.status &lt;&gt; 3
         order by a.publish_time desc
     </select>
 
@@ -144,6 +146,16 @@
         from ai_edu_class_assignment
         where class_id = #{classId}
     </select>
+
+    <!-- 定时任务：到点自动关闭作业（status 1 -> 2），避免过期作业仍出现在学生待办里 -->
+    <update id="closeExpired">
+        update ai_edu_class_assignment
+        set status      = 2,
+            update_time = #{now}
+        where status = 1
+          and deadline is not null
+          and deadline &lt;= #{now}
+    </update>
 
     <!-- 批量统计多个班级的作业数（供列表页一次取回，避免逐班查询） -->
     <select id="countByClassIds" resultType="java.util.HashMap">

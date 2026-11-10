@@ -28,7 +28,11 @@ public interface AiAssignmentMapper {
 
     List<AiAssignment> selectByTeacherUserId(@Param("teacherUserId") Long teacherUserId);
 
-    List<AiAssignment> selectActiveByStudentUserId(@Param("studentUserId") Long studentUserId);
+    /**
+     * 学生进行中的作业：状态为进行中，且未设置截止时间或尚未到期。
+     */
+    List<AiAssignment> selectActiveByStudentUserId(@Param("studentUserId") Long studentUserId,
+                                                   @Param("now") Date now);
 
     /**
      * 学生全量作业（按发布倒序）
@@ -45,6 +49,14 @@ public interface AiAssignmentMapper {
                          @Param("updateBy") String updateBy, @Param("updateTime") Date updateTime);
 
     int countByClassId(@Param("classId") Long classId);
+
+    /**
+     * 关闭所有已过截止时间但仍处于「进行中」的作业。
+     *
+     * @param now 当前时间
+     * @return 被关闭的作业数
+     */
+    int closeExpired(@Param("now") Date now);
 
     /**
      * 批量统计多个班级的作业数（用于消除班级列表页的 N+1）。

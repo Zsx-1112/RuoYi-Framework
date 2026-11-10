@@ -1424,6 +1424,31 @@ INSERT INTO `ai_edu_class_member`
 VALUES (3, 2, 100, '2026-07-29 14:17:59', 1, 'admin', '2026-07-29 14:17:59', 'admin', '2026-07-29 14:17:59', 0, 0, 0);
 
 -- ----------------------------
+-- Table structure for ai_edu_lesson_adjust_log
+-- ----------------------------
+DROP TABLE IF EXISTS `ai_edu_lesson_adjust_log`;
+CREATE TABLE `ai_edu_lesson_adjust_log`
+(
+    `id`              bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+    `class_id`        bigint NOT NULL COMMENT '班级ID',
+    `student_user_id` bigint NOT NULL COMMENT '学生用户ID',
+    `change_lessons`  int    NOT NULL COMMENT '本次变更课时（正数增加，负数扣减）',
+    `before_total`    int    NOT NULL DEFAULT 0 COMMENT '变更前总课时',
+    `before_used`     int    NOT NULL DEFAULT 0 COMMENT '变更前已用课时',
+    `before_remain`   int    NOT NULL DEFAULT 0 COMMENT '变更前剩余课时',
+    `after_total`     int    NOT NULL DEFAULT 0 COMMENT '变更后总课时',
+    `after_used`      int    NOT NULL DEFAULT 0 COMMENT '变更后已用课时',
+    `after_remain`    int    NOT NULL DEFAULT 0 COMMENT '变更后剩余课时',
+    `change_type`     varchar(16)     DEFAULT 'ADJUST' COMMENT '变更类型(INIT/GRANT/ADJUST/REFUND)',
+    `remark`          varchar(255)    DEFAULT '' COMMENT '备注',
+    `operator_id`     bigint          DEFAULT NULL COMMENT '操作人用户ID',
+    `create_time`     datetime        DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    PRIMARY KEY (`id`) USING BTREE,
+    INDEX `idx_class_student` (`class_id`, `student_user_id`) USING BTREE,
+    INDEX `idx_create_time` (`create_time`) USING BTREE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '班级课时调整流水';
+
+-- ----------------------------
 -- Table structure for ai_edu_class_session
 -- ----------------------------
 DROP TABLE IF EXISTS `ai_edu_class_session`;
@@ -1479,7 +1504,7 @@ CREATE TABLE `ai_edu_class_submission`
     `answer_content`    mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL,
     `attach_url`        varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL,
     `submit_time`       datetime NULL DEFAULT NULL,
-    `review_status`     tinyint NOT NULL DEFAULT 0 COMMENT '0未提交 1已提交 2已批改',
+    `review_status`     tinyint NOT NULL DEFAULT 0 COMMENT '0未提交 1已提交 2已批改 3已打回（需重做）',
     `ai_score`          int NULL DEFAULT NULL COMMENT 'AI 预批分数 0-100',
     `ai_comment`        mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL,
     `final_score`       int NULL DEFAULT NULL COMMENT '教师最终分数（可等于 ai_score）',
@@ -1515,6 +1540,7 @@ CREATE TABLE `ai_edu_consumption`
     `create_by`       varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '创建者',
     `create_time`     datetime NULL DEFAULT NULL,
     PRIMARY KEY (`consumption_id`) USING BTREE,
+    UNIQUE INDEX      `uk_student_session`(`student_user_id` ASC, `session_id` ASC) USING BTREE,
     INDEX             `idx_student`(`student_user_id` ASC) USING BTREE,
     INDEX             `idx_class`(`class_id` ASC) USING BTREE,
     INDEX             `idx_session`(`session_id` ASC) USING BTREE
@@ -1816,6 +1842,19 @@ CREATE TABLE `ai_edu_notification`
     INDEX             `idx_teacher`(`teacher_user_id` ASC) USING BTREE,
     INDEX             `idx_status`(`status` ASC) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 1 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '通知公告表' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Table structure for ai_edu_notification_read
+-- ----------------------------
+DROP TABLE IF EXISTS `ai_edu_notification_read`;
+CREATE TABLE `ai_edu_notification_read`
+(
+    `notification_id` bigint   NOT NULL COMMENT '通知ID',
+    `user_id`         bigint   NOT NULL COMMENT '阅读用户ID',
+    `read_at`         datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '阅读时间',
+    PRIMARY KEY (`notification_id`, `user_id`) USING BTREE,
+    INDEX             `idx_user`(`user_id` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '通知已读记录表' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
 -- Records of ai_edu_notification
@@ -2534,7 +2573,7 @@ CREATE TABLE `ai_edu_warning_record`
     `warning_value`   decimal(10, 2) NULL DEFAULT 0.00 COMMENT '触发值',
     `warning_msg`     varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL COMMENT '预警描述',
     `severity`        varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT 'MEDIUM' COMMENT '严重度(LOW/MEDIUM/HIGH)',
-    `status`          varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT 'UNREAD' COMMENT '状态(UNREAD/READ/HANDLED)',
+    `status`          varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT 'UNREAD' COMMENT '状态(UNREAD/READ/HANDLED/IGNORED)',
     `handled_by`      varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '处理人',
     `handle_time`     datetime NULL DEFAULT NULL COMMENT '处理时间',
     `handle_note`     varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '处理备注',
@@ -4020,6 +4059,9 @@ VALUES (2275, '回复反馈', 2270, 5, '', NULL, '', '', 1, 0, 'F', '0', '0', 'a
 INSERT INTO `sys_menu`
 VALUES (2276, '班级管理', 2200, 10, 'classroom', 'ai-edu/classroom/index', NULL, '', 1, 0, 'C', '0', '0', '', 'dict',
         'zsx', '2026-06-17 13:42:33', 'zsx', '2026-07-29 10:58:59', '');
+INSERT INTO `sys_menu`
+VALUES (2277, '课时调整', 2250, 6, '', NULL, '', '', 1, 0, 'F', '0', '0',
+        'aiedu:lesson:adjust', '#', 'admin', '2026-11-10 10:00:00', '', NULL, '班级课时充值/扣减');
 
 -- ----------------------------
 -- Table structure for sys_notice
@@ -4423,7 +4465,7 @@ VALUES (170, '菜单管理', 2, 'com.ruoyi.system.controller.SysMenuController.e
 INSERT INTO `sys_oper_log`
 VALUES (171, '角色管理', 2, 'com.ruoyi.system.controller.SysRoleController.edit()', 'PUT', 1, 'zsx', NULL, '/role',
         '192.168.112.1', '',
-        '{\"admin\":false,\"createTime\":\"2025-06-04 17:33:33\",\"dataScope\":\"1\",\"delFlag\":\"0\",\"deptCheckStrictly\":true,\"flag\":false,\"menuCheckStrictly\":true,\"menuIds\":[1,100,1000,1001,1002,1003,1004,1005,1006,101,1007,1008,1009,1010,1011,102,1012,1013,1014,1015,103,1016,1017,1018,1019,104,1020,1021,1022,1023,1024,105,1025,1026,1027,1028,1029,106,1030,1031,1032,1033,1034,107,1035,1036,1037,1038,108,500,1039,1040,1041,501,1042,1043,1044,1045,2,109,1046,1047,1048,110,1049,1050,1051,1052,1053,1054,111,112,113,3,114,115,1055,1056,1058,1057,1059,1060,116,2100,2101,2110,2102,2103,2111,2112,2113,2104,2114,2115,2116,2117,2121,2122,2123,2124,2125,2200,2201,2210,2202,2211,2212,2213,2203,2214,2204,2215,2205,2216,2240,2241,2242,2243,2250,2251,2252,2253,2254,2255,2256,2257,2258,2259,2260,2261,2262,2263,2270,2271,2272,2273,2274,2275,2220,2221,2224,2225,2226,2227,2222,2228,2229,2223,2230],\"params\":{},\"remark\":\"普通角色\",\"roleId\":2,\"roleKey\":\"common\",\"roleName\":\"普通角色\",\"roleSort\":2,\"status\":\"0\",\"updateBy\":\"zsx\"} ',
+        '{\"admin\":false,\"createTime\":\"2025-06-04 17:33:33\",\"dataScope\":\"1\",\"delFlag\":\"0\",\"deptCheckStrictly\":true,\"flag\":false,\"menuCheckStrictly\":true,\"menuIds\":[1,100,1000,1001,1002,1003,1004,1005,1006,101,1007,1008,1009,1010,1011,102,1012,1013,1014,1015,103,1016,1017,1018,1019,104,1020,1021,1022,1023,1024,105,1025,1026,1027,1028,1029,106,1030,1031,1032,1033,1034,107,1035,1036,1037,1038,108,500,1039,1040,1041,501,1042,1043,1044,1045,2,109,1046,1047,1048,110,1049,1050,1051,1052,1053,1054,111,112,113,3,114,115,1055,1056,1058,1057,1059,1060,116,2100,2101,2110,2102,2103,2111,2112,2113,2104,2114,2115,2116,2117,2121,2122,2123,2124,2125,2200,2201,2210,2202,2211,2212,2213,2203,2214,2204,2215,2205,2216,2240,2241,2242,2243,2250,2251,2252,2253,2254,2255,2256,2257,2258,2259,2260,2261,2262,2263,2270,2271,2272,2273,2274,2275],\"params\":{},\"remark\":\"普通角色\",\"roleId\":2,\"roleKey\":\"common\",\"roleName\":\"普通角色\",\"roleSort\":2,\"status\":\"0\",\"updateBy\":\"zsx\"} ',
         '{\"msg\":\"操作成功\",\"code\":200}', 0, NULL, '2026-06-17 11:05:59', 101);
 INSERT INTO `sys_oper_log`
 VALUES (172, '菜单管理', 2, 'com.ruoyi.system.controller.SysMenuController.edit()', 'PUT', 1, 'zsx', NULL, '/menu',
@@ -4692,6 +4734,8 @@ VALUES (1, 2274);
 INSERT INTO `sys_role_menu`
 VALUES (1, 2275);
 INSERT INTO `sys_role_menu`
+VALUES (1, 2277);
+INSERT INTO `sys_role_menu`
 VALUES (2, 1);
 INSERT INTO `sys_role_menu`
 VALUES (2, 2);
@@ -4920,28 +4964,6 @@ VALUES (2, 2215);
 INSERT INTO `sys_role_menu`
 VALUES (2, 2216);
 INSERT INTO `sys_role_menu`
-VALUES (2, 2220);
-INSERT INTO `sys_role_menu`
-VALUES (2, 2221);
-INSERT INTO `sys_role_menu`
-VALUES (2, 2222);
-INSERT INTO `sys_role_menu`
-VALUES (2, 2223);
-INSERT INTO `sys_role_menu`
-VALUES (2, 2224);
-INSERT INTO `sys_role_menu`
-VALUES (2, 2225);
-INSERT INTO `sys_role_menu`
-VALUES (2, 2226);
-INSERT INTO `sys_role_menu`
-VALUES (2, 2227);
-INSERT INTO `sys_role_menu`
-VALUES (2, 2228);
-INSERT INTO `sys_role_menu`
-VALUES (2, 2229);
-INSERT INTO `sys_role_menu`
-VALUES (2, 2230);
-INSERT INTO `sys_role_menu`
 VALUES (2, 2240);
 INSERT INTO `sys_role_menu`
 VALUES (2, 2241);
@@ -4989,6 +5011,8 @@ INSERT INTO `sys_role_menu`
 VALUES (2, 2274);
 INSERT INTO `sys_role_menu`
 VALUES (2, 2275);
+INSERT INTO `sys_role_menu`
+VALUES (2, 2277);
 
 -- ----------------------------
 -- Table structure for sys_user

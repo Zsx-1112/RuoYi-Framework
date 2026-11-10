@@ -18,6 +18,12 @@ public class AiClassMemberVO {
      * 1在班 0退出
      */
     private Integer status;
+    /** 总课时 */
+    private Integer totalLessons;
+    /** 已消耗课时 */
+    private Integer usedLessons;
+    /** 剩余课时 */
+    private Integer remainLessons;
 
     public Long getId() {
         return id;
@@ -73,5 +79,29 @@ public class AiClassMemberVO {
 
     public void setStatus(Integer status) {
         this.status = status;
+    }
+
+    public Integer getTotalLessons() {
+        return totalLessons;
+    }
+
+    public void setTotalLessons(Integer totalLessons) {
+        this.totalLessons = totalLessons;
+    }
+
+    public Integer getUsedLessons() {
+        return usedLessons;
+    }
+
+    public void setUsedLessons(Integer usedLessons) {
+        this.usedLessons = usedLessons;
+    }
+
+    public Integer getRemainLessons() {
+        return remainLessons;
+    }
+
+    public void setRemainLessons(Integer remainLessons) {
+        this.remainLessons = remainLessons;
     }
 }

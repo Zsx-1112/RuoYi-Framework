@@ -19,4 +19,12 @@ public interface AiConsumptionMapper {
 
     AiConsumption selectByStudentAndSession(@Param("studentUserId") Long studentUserId,
                                             @Param("sessionId") Long sessionId);
+
+    /**
+     * 查询某节课产生的全部消课记录（取消课时/结算时使用）。
+     *
+     * @param sessionId 课时ID
+     * @return 消课记录列表
+     */
+    List<AiConsumption> selectBySessionId(@Param("sessionId") Long sessionId);
 }

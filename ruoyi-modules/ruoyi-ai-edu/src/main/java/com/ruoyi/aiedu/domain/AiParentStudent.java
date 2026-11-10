@@ -6,6 +6,8 @@ public class AiParentStudent {
     private Long id;
     private Long parentUserId;
     private Long studentUserId;
+    /** 非表字段：绑定时用于校验学生是否在该班级 */
+    private Long classId;
     private String relation;
     private String createBy;
     private Date createTime;
@@ -34,6 +36,14 @@ public class AiParentStudent {
 
     public void setStudentUserId(Long studentUserId) {
         this.studentUserId = studentUserId;
+    }
+
+    public Long getClassId() {
+        return classId;
+    }
+
+    public void setClassId(Long classId) {
+        this.classId = classId;
     }
 
     public String getRelation() {
