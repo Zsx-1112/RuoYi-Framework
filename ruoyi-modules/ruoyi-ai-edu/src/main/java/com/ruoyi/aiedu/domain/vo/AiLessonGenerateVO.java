@@ -21,6 +21,15 @@ public class AiLessonGenerateVO {
     private List<String> keyPoints;
     private List<AiLessonProcessVO> process;
     private List<String> homework;
+    /**
+     * 是否为降级结果：true 表示本次内容由内置模板兜底生成，并非模型真实产出。
+     * 前端据此展示提示，避免把兜底文案当作 AI 结果。
+     */
+    private Boolean degraded;
+    /**
+     * 降级原因（仅 degraded=true 时有值）。
+     */
+    private String degradedReason;
 
     public Long getRecordId() {
         return recordId;
@@ -124,5 +133,21 @@ public class AiLessonGenerateVO {
 
     public void setHomework(List<String> homework) {
         this.homework = homework;
+    }
+
+    public Boolean getDegraded() {
+        return degraded;
+    }
+
+    public void setDegraded(Boolean degraded) {
+        this.degraded = degraded;
+    }
+
+    public String getDegradedReason() {
+        return degradedReason;
+    }
+
+    public void setDegradedReason(String degradedReason) {
+        this.degradedReason = degradedReason;
     }
 }

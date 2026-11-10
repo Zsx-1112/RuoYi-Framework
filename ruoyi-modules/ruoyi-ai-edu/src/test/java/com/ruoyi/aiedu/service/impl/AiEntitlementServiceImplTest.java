@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 
@@ -110,6 +111,67 @@ class AiEntitlementServiceImplTest {
         List<String> summary = service.buildRightsSummary(userId);
 
         assertThat(summary).contains("AI出题剩余 60 次", "AI备课剩余 40 次", "作文批改剩余 70 次", "支持题目导出", "支持作文导出");
+    }
+
+    @Test
+    void testResolveEffectiveStartTimeStacksSamePlanRenewal() {
+        Long userId = 1L;
+        Date currentExpiry = com.ruoyi.common.core.utils.DateUtils.addMonths(new Date(), 5);
+        when(aiOrderMapper.selectLatestActivePaidOrderByUserId(eq(userId), org.mockito.ArgumentMatchers.any(Date.class)))
+                .thenReturn(buildOrder("PRO", currentExpiry));
+
+        Date start = service.resolveEffectiveStartTime(userId, "pro");
+
+        // 提前续费同套餐：从原到期时间接续，不丢剩余天数
+        assertThat(start).isEqualTo(currentExpiry);
+    }
+
+    @Test
+    void testResolveEffectiveStartTimeRestartsForDifferentPlan() {
+        Long userId = 1L;
+        when(aiOrderMapper.selectLatestActivePaidOrderByUserId(eq(userId), org.mockito.ArgumentMatchers.any(Date.class)))
+                .thenReturn(buildOrder("PRO", com.ruoyi.common.core.utils.DateUtils.addMonths(new Date(), 5)));
+
+        Date start = service.resolveEffectiveStartTime(userId, "PRO_PLUS");
+
+        assertThat(start).isCloseTo(new Date(), 5000);
+    }
+
+    @Test
+    void testOnOrderRefundedRecomputesQuotaFromRemainingActiveOrder() {
+        Long userId = 1L;
+        AiPlan proPlan = buildPlan(2L, "PRO", "专业会员", Integer.valueOf(2), Boolean.TRUE);
+        when(aiOrderMapper.selectLatestActivePaidOrderByUserId(eq(userId), org.mockito.ArgumentMatchers.any(Date.class)))
+                .thenReturn(buildOrder("PRO", com.ruoyi.common.core.utils.DateUtils.addMonths(new Date(), 1)));
+        when(aiPlanMapper.selectByPlanCode("PRO")).thenReturn(proPlan);
+        when(aiPlanRightMapper.selectByPlanId(2L)).thenReturn(Arrays.asList(
+                buildRight(1L, 2L, "QUESTION_MONTHLY_QUOTA", "100", "NUMBER", "AI出题次数"),
+                buildRight(2L, 2L, "LESSON_MONTHLY_QUOTA", "60", "NUMBER", "AI备课次数"),
+                buildRight(3L, 2L, "ESSAY_MONTHLY_QUOTA", "80", "NUMBER", "作文批改次数")
+        ));
+
+        service.onOrderRefunded(userId, "admin");
+
+        // 还有生效订单时按该套餐重算，不能无条件打回免费版
+        org.mockito.Mockito.verify(aiQuotaService).syncQuotaSnapshot(userId, "question", 100, "admin");
+        org.mockito.Mockito.verify(aiQuotaService).syncQuotaSnapshot(userId, "lesson", 60, "admin");
+        org.mockito.Mockito.verify(aiQuotaService).syncQuotaSnapshot(userId, "essay", 80, "admin");
+    }
+
+    @Test
+    void testOnOrderRefundedFallsBackToFreeQuotaWhenNoActiveOrderLeft() {
+        Long userId = 1L;
+        AiPlan freePlan = buildPlan(1L, "FREE", "免费版", Integer.valueOf(1), Boolean.FALSE);
+        when(aiOrderMapper.selectLatestActivePaidOrderByUserId(eq(userId), org.mockito.ArgumentMatchers.any(Date.class)))
+                .thenReturn(null);
+        when(aiPlanMapper.selectByPlanCode("FREE")).thenReturn(freePlan);
+        when(aiPlanRightMapper.selectByPlanId(1L)).thenReturn(Collections.emptyList());
+
+        service.onOrderRefunded(userId, "admin");
+
+        org.mockito.Mockito.verify(aiQuotaService).syncQuotaSnapshot(userId, "question", 5, "admin");
+        org.mockito.Mockito.verify(aiQuotaService).syncQuotaSnapshot(userId, "lesson", 3, "admin");
+        org.mockito.Mockito.verify(aiQuotaService).syncQuotaSnapshot(userId, "essay", 3, "admin");
     }
 
     private AiPlan buildPlan(Long planId, String planCode, String planName, Integer displayOrder, Boolean recommended) {

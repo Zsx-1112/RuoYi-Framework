@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.ruoyi.aiedu.domain.AiOrder;
 import com.ruoyi.aiedu.domain.AiPaymentRecord;
+import com.ruoyi.aiedu.domain.AiRefundRecord;
 import com.ruoyi.aiedu.service.IAiAdminOrderService;
 import com.ruoyi.common.core.web.controller.BaseController;
 import com.ruoyi.common.core.web.domain.AjaxResult;
@@ -45,6 +46,8 @@ public class AiAdminOrderController extends BaseController {
         List<AiPaymentRecord> payments = aiAdminOrderService.selectPaymentsByOrderId(order.getOrderId());
         AjaxResult result = success(order);
         result.put("payments", payments);
+        AiRefundRecord refund = aiAdminOrderService.selectRefundByOrderNo(orderNo);
+        result.put("refund", refund);
         return result;
     }
 
@@ -52,7 +55,6 @@ public class AiAdminOrderController extends BaseController {
     @Log(title = "订单管理", businessType = BusinessType.UPDATE)
     @PostMapping("/refund/{orderNo}")
     public AjaxResult refund(@PathVariable String orderNo) {
-        aiAdminOrderService.refundOrder(orderNo, SecurityUtils.getUsername());
-        return success();
+        return success(aiAdminOrderService.refundOrder(orderNo, SecurityUtils.getUsername()));
     }
 }

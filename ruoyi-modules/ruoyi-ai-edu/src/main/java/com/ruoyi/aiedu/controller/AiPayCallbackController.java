@@ -60,19 +60,21 @@ public class AiPayCallbackController extends BaseController {
 
     /**
      * 解析客户端真实IP。
-     * 仅当 server.forward-headers-strategy=native 时才信任 X-Forwarded-For，
-     * 防止客户端伪造头绕过白名单。
+     *
+     * <p>仅当 {@code server.forward-headers-strategy=native} 时才信任
+     * {@code X-Forwarded-For} / {@code X-Real-IP}：这两个头任何客户端都能伪造，
+     * 无条件采信等于把 IP 白名单交给攻击者决定。未开启时只用 TCP 层的 remoteAddr。</p>
      */
     private String resolveClientIp(HttpServletRequest request) {
         if ("native".equals(forwardHeadersStrategy)) {
-            String ip = request.getHeader("X-Forwarded-For");
-            if (StringUtils.hasText(ip) && !"unknown".equalsIgnoreCase(ip)) {
-                return ip.split(",")[0].trim();
+            String forwarded = request.getHeader("X-Forwarded-For");
+            if (StringUtils.hasText(forwarded) && !"unknown".equalsIgnoreCase(forwarded)) {
+                return forwarded.split(",")[0].trim();
             }
-        }
-        String ip = request.getHeader("X-Real-IP");
-        if (StringUtils.hasText(ip) && !"unknown".equalsIgnoreCase(ip)) {
-            return ip;
+            String realIp = request.getHeader("X-Real-IP");
+            if (StringUtils.hasText(realIp) && !"unknown".equalsIgnoreCase(realIp)) {
+                return realIp.trim();
+            }
         }
         return request.getRemoteAddr();
     }

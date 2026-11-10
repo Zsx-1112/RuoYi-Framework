@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,6 +18,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
 import com.ruoyi.aiedu.constant.AiEduStage;
+import com.ruoyi.aiedu.domain.AiLessonDraft;
 import com.ruoyi.aiedu.domain.AiLessonRecord;
 import com.ruoyi.aiedu.domain.AiQuotaType;
 import com.ruoyi.aiedu.domain.dto.AiLessonGenerateDTO;
@@ -37,6 +40,22 @@ import com.ruoyi.common.core.utils.DateUtils;
  */
 @Service
 public class AiLessonServiceImpl implements IAiLessonService {
+    private static final Logger log = LoggerFactory.getLogger(AiLessonServiceImpl.class);
+
+    /**
+     * 结构化教案的最低内容要求，低于该标准视为模型输出不可用。
+     */
+    private static final int MIN_OBJECTIVES = 2;
+    private static final int MIN_KEY_POINTS = 2;
+    private static final int MIN_PROCESS_STEPS = 3;
+    private static final int MAX_LIST_SIZE = 6;
+    private static final int MAX_PROCESS_STEPS = 8;
+
+    /**
+     * 解析失败日志中记录的模型原始返回长度上限。
+     */
+    private static final int RAW_LOG_LIMIT = 500;
+
     @Autowired
     private AiLessonRecordMapper lessonRecordMapper;
 
@@ -100,40 +119,226 @@ public class AiLessonServiceImpl implements IAiLessonService {
         emitStatus(streamConsumer, "正在生成教案标题");
         emitDelta(streamConsumer, renderHeader(vo));
 
+        // 结构化内容由一次模型调用整体生成；模型不可用或返回不合法时回落到内置模板，并打降级标记。
+        emitStatus(streamConsumer, aiModelClient.isAvailable()
+                ? "正在调用AI生成教案内容（约需10~30秒）"
+                : "AI服务暂不可用，正在使用内置模板生成");
+        AiLessonDraft draft = buildDraft(dto, focusText);
+        boolean degraded = draft == null;
+        int duration = dto.getDuration() == null ? 40 : dto.getDuration();
+
         emitStatus(streamConsumer, "正在生成教学目标");
-        vo.setObjectives(buildObjectives(dto));
+        vo.setObjectives(degraded ? buildObjectives(dto) : draft.getObjectives());
         emitDelta(streamConsumer, renderObjectives(vo.getObjectives()));
 
         emitStatus(streamConsumer, "正在整理重点与难点");
-        vo.setKeyPoints(buildKeyPoints(dto));
+        vo.setKeyPoints(degraded ? buildKeyPoints(dto) : draft.getKeyPoints());
         emitDelta(streamConsumer, renderKeyPoints(vo.getKeyPoints()));
 
         emitStatus(streamConsumer, "正在规划课堂流程");
-        vo.setProcess(buildProcess(dto));
+        vo.setProcess(degraded ? buildProcess(dto) : draft.getProcess());
         emitDelta(streamConsumer, renderProcess(vo.getProcess()));
 
         emitStatus(streamConsumer, "正在生成课后任务");
         vo.setHomework(new ArrayList<>());
-        appendHomeworkStream(vo, buildHomework(dto), streamConsumer);
+        appendHomeworkStream(vo, degraded ? buildHomework(dto) : draft.getHomework(), streamConsumer);
 
-        emitStatus(streamConsumer, "正在补充AI课堂建议");
-        int adviceIndex = vo.getHomework().size() + 1;
-        emitDelta(streamConsumer, adviceIndex + ". ");
-        String aiAdvice = aiModelClient.streamComplete(buildAdviceSystemPrompt(dto),
-                buildAdviceUserPrompt(dto, focusText),
-                buildAdviceFallback(dto),
-                delta -> emitDelta(streamConsumer, delta)
-        );
-        String normalizedAdvice = trim(aiAdvice);
-        if (StringUtils.hasText(normalizedAdvice)) {
-            vo.getHomework().add(normalizedAdvice);
-            emitDelta(streamConsumer, "\n\n");
+        String advice = degraded ? "" : trim(draft.getAdvice());
+        if (!StringUtils.hasText(advice)) {
+            advice = buildAdviceFallback(dto);
+        }
+        emitStatus(streamConsumer, degraded ? "正在补充课堂总结建议" : "正在补充AI课堂建议");
+        appendAdviceStream(vo, advice, streamConsumer);
+
+        vo.setDegraded(degraded);
+        if (degraded) {
+            vo.setDegradedReason(aiModelClient.isAvailable()
+                    ? "AI返回的教案内容不完整或格式不合法，已使用内置模板补全"
+                    : "AI服务当前不可用，本次内容由内置模板生成");
         }
 
         saveLessonRecord(userId, username, dto, focusText, vo);
         emitStatus(streamConsumer, "教案生成完成");
         return vo;
     }
+
+    /**
+     * 调用模型生成教案结构化草稿。
+     * <p>
+     * 任何失败（服务不可用、返回为空、JSON 不合法、字段不完整）都返回 null，
+     * 由调用方回落到内置模板并标记降级，保证接口不会因为模型输出异常而失败。
+     *
+     * @param dto       备课参数
+     * @param focusText 学情说明
+     * @return 通过校验的草稿；不可用时返回 null
+     */
+    private AiLessonDraft buildDraft(AiLessonGenerateDTO dto, String focusText) {
+        if (!aiModelClient.isAvailable()) {
+            return null;
+        }
+        String raw = aiModelClient.complete(buildDraftSystemPrompt(dto), buildDraftUserPrompt(dto, focusText), "");
+        String payload = extractJsonPayload(raw);
+        if (!StringUtils.hasText(payload)) {
+            log.warn("教案结构化生成未返回JSON, lessonTitle={} raw={}", trim(dto.getLessonTitle()),
+                    truncate(raw, RAW_LOG_LIMIT));
+            return null;
+        }
+        AiLessonDraft draft;
+        try {
+            draft = objectMapper.readValue(payload, AiLessonDraft.class);
+        } catch (Exception ex) {
+            log.warn("教案结构化结果解析失败, lessonTitle={} err={} raw={}", trim(dto.getLessonTitle()),
+                    ex.getMessage(), truncate(payload, RAW_LOG_LIMIT));
+            return null;
+        }
+        return normalizeDraft(draft, dto.getDuration() == null ? 40 : dto.getDuration());
+    }
+
+    /**
+     * 校验并归一化模型返回的教案草稿；关键字段缺失时返回 null。
+     *
+     * @param draft    模型草稿
+     * @param duration 课时（分钟）
+     * @return 归一化后的草稿；不满足最低要求时返回 null
+     */
+    private AiLessonDraft normalizeDraft(AiLessonDraft draft, int duration) {
+        if (draft == null) {
+            return null;
+        }
+        List<String> objectives = cleanItems(draft.getObjectives(), MAX_LIST_SIZE);
+        List<String> keyPoints = cleanItems(draft.getKeyPoints(), MAX_LIST_SIZE);
+        List<String> homework = cleanItems(draft.getHomework(), MAX_LIST_SIZE);
+        List<AiLessonProcessVO> process = normalizeProcess(draft.getProcess(), duration);
+        if (objectives.size() < MIN_OBJECTIVES || keyPoints.size() < MIN_KEY_POINTS
+                || homework.isEmpty() || process.size() < MIN_PROCESS_STEPS) {
+            return null;
+        }
+        AiLessonDraft normalized = new AiLessonDraft();
+        normalized.setObjectives(objectives);
+        normalized.setKeyPoints(keyPoints);
+        normalized.setProcess(process);
+        normalized.setHomework(homework);
+        normalized.setAdvice(trim(draft.getAdvice()));
+        return normalized;
+    }
+
+    /**
+     * 清洗字符串列表：去空白、去序号与列表符号、丢弃空项并限制条数。
+     */
+    private List<String> cleanItems(List<String> items, int limit) {
+        List<String> result = new ArrayList<>();
+        if (items == null) {
+            return result;
+        }
+        for (String item : items) {
+            String value = trim(item).replaceFirst("^\\s*(?:[-*•]|\\d+[.、)])\\s*", "");
+            if (!StringUtils.hasText(value)) {
+                continue;
+            }
+            result.add(value);
+            if (result.size() >= limit) {
+                break;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 归一化课堂流程：丢弃无效环节，并把各环节时长按比例调整到与课时一致。
+     */
+    private List<AiLessonProcessVO> normalizeProcess(List<AiLessonProcessVO> process, int duration) {
+        List<AiLessonProcessVO> steps = new ArrayList<>();
+        if (process == null) {
+            return steps;
+        }
+        for (AiLessonProcessVO item : process) {
+            if (item == null) {
+                continue;
+            }
+            String stage = trim(item.getStage());
+            String detail = trim(item.getDetail());
+            if (!StringUtils.hasText(stage) || !StringUtils.hasText(detail)) {
+                continue;
+            }
+            Integer minutes = item.getMinutes();
+            steps.add(createProcess(stage, minutes == null || minutes <= 0 ? 1 : Math.min(minutes, duration), detail));
+            if (steps.size() >= MAX_PROCESS_STEPS) {
+                break;
+            }
+        }
+        rescaleMinutes(steps, duration);
+        return steps;
+    }
+
+    /**
+     * 把各环节时长按比例缩放到课时总数，保证课表时间与课时一致。
+     */
+    private void rescaleMinutes(List<AiLessonProcessVO> steps, int duration) {
+        if (steps.isEmpty()) {
+            return;
+        }
+        int total = 0;
+        for (AiLessonProcessVO step : steps) {
+            total += step.getMinutes() == null ? 0 : step.getMinutes();
+        }
+        if (total <= 0) {
+            return;
+        }
+        int allocated = 0;
+        for (int i = 0; i < steps.size(); i++) {
+            int minutes;
+            if (i == steps.size() - 1) {
+                minutes = duration - allocated;
+            } else {
+                minutes = Math.max(1, Math.round(steps.get(i).getMinutes() * (float) duration / total));
+            }
+            minutes = Math.max(1, minutes);
+            steps.get(i).setMinutes(minutes);
+            allocated += minutes;
+        }
+    }
+
+    /**
+     * 从模型返回文本中提取首个完整的 JSON 对象（兼容 Markdown 代码块与前后说明文字）。
+     */
+    private String extractJsonPayload(String raw) {
+        if (!StringUtils.hasText(raw)) {
+            return "";
+        }
+        String text = raw.trim();
+        int start = text.indexOf('{');
+        if (start < 0) {
+            return "";
+        }
+        int depth = 0;
+        boolean inString = false;
+        boolean escaped = false;
+        for (int i = start; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (inString) {
+                if (escaped) {
+                    escaped = false;
+                } else if (c == '\\') {
+                    escaped = true;
+                } else if (c == '"') {
+                    inString = false;
+                }
+                continue;
+            }
+            if (c == '"') {
+                inString = true;
+            } else if (c == '{') {
+                depth++;
+            } else if (c == '}') {
+                depth--;
+                if (depth == 0) {
+                    return text.substring(start, i + 1);
+                }
+            }
+        }
+        return "";
+    }
+
 
     /**
      * 创建教案基础视图对象。
@@ -216,6 +421,23 @@ public class AiLessonServiceImpl implements IAiLessonService {
             emitDelta(streamConsumer, vo.getHomework().size() + ". " + homework + "\n");
         }
         emitDelta(streamConsumer, "\n");
+    }
+
+    /**
+     * 将课堂总结建议追加到课后任务列表并推送流式内容。
+     */
+    private void appendAdviceStream(AiLessonGenerateVO vo, String advice, Consumer<Map<String, Object>> streamConsumer) {
+        if (!StringUtils.hasText(advice)) {
+            return;
+        }
+        if (vo.getHomework() == null) {
+            vo.setHomework(new ArrayList<>());
+        }
+        if (vo.getHomework().isEmpty()) {
+            emitDelta(streamConsumer, "## 课后任务\n");
+        }
+        vo.getHomework().add(advice);
+        emitDelta(streamConsumer, vo.getHomework().size() + ". " + advice + "\n\n");
     }
 
     /**
@@ -414,22 +636,40 @@ public class AiLessonServiceImpl implements IAiLessonService {
     }
 
     /**
-     * 构建课堂总结建议的系统提示词（按学段切换人设）。
+     * 构建结构化教案的系统提示词（按学段切换人设，并约束只返回 JSON）。
      */
-    private String buildAdviceSystemPrompt(AiLessonGenerateDTO dto) {
-        return AiEduStage.fromGrade(dto.getGrade()).getTeacherRole() + "请给出一段课堂总结建议，语言精炼、可直接照着讲。";
+    private String buildDraftSystemPrompt(AiLessonGenerateDTO dto) {
+        return AiEduStage.fromGrade(dto.getGrade()).getTeacherRole()
+                + "请依据年级、学科、课题、课时与学情设计一份可直接使用的教案。"
+                + "只允许返回JSON对象，不要输出Markdown代码块、序号列表或任何解释。";
     }
 
     /**
-     * 构建课堂总结建议的用户提示词（必须带上年级与学科，避免生成不适龄内容）。
+     * 构建结构化教案的用户提示词（必须带上年级、学科与学情，避免生成不适龄内容）。
      */
-    private String buildAdviceUserPrompt(AiLessonGenerateDTO dto, String focusText) {
-        return "年级：" + trim(dto.getGrade())
-                + "；学科：" + trim(dto.getSubject())
-                + "；课题：" + trim(dto.getLessonTitle())
-                + "；课时：" + (dto.getDuration() == null ? 40 : dto.getDuration()) + "分钟"
-                + "；教学风格：" + trim(dto.getStyle())
-                + "；重点说明：" + focusText;
+    private String buildDraftUserPrompt(AiLessonGenerateDTO dto, String focusText) {
+        AiEduStage stage = AiEduStage.fromGrade(dto.getGrade());
+        int duration = dto.getDuration() == null ? 40 : dto.getDuration();
+        StringBuilder prompt = new StringBuilder("返回字段固定为：")
+                .append("objectives（字符串数组，3~4条教学目标，可观察可评价）；")
+                .append("keyPoints（字符串数组，2~4条，须分别写明教学重点与教学难点）；")
+                .append("process（对象数组，4~6个课堂环节，每项含stage环节名称、minutes整数分钟数、detail师生具体行动）；")
+                .append("homework（字符串数组，2~3条课后任务）；")
+                .append("advice（一段可直接照着讲的课堂总结建议）。")
+                .append("要求：1) 各环节minutes之和必须等于").append(duration).append("；")
+                .append("2) 内容必须结合课题与学情，不得出现“示例”“待补充”等占位表述；")
+                .append("3) 语言简洁，教师可直接照此上课。")
+                .append("；字段内容中不要使用英文双引号引用词语，需要引用时请使用中文引号“”，以保证JSON格式合法。");
+        if (stage.isPreschool()) {
+            prompt.append("活动设计需游戏化、口语化，不涉及书写与计算，环节名称使用幼儿能理解的说法。");
+        }
+        prompt.append("；年级：").append(trim(dto.getGrade()))
+                .append("；学科：").append(trim(dto.getSubject()))
+                .append("；课题：").append(trim(dto.getLessonTitle()))
+                .append("；课时：").append(duration).append("分钟")
+                .append("；教学风格：").append(trim(dto.getStyle()))
+                .append("；学情与重点说明：").append(focusText);
+        return prompt.toString();
     }
 
     /**
@@ -527,5 +767,15 @@ public class AiLessonServiceImpl implements IAiLessonService {
 
     private String trim(String value) {
         return AiEduUtils.trim(value);
+    }
+
+    /**
+     * 截断文本，避免解析失败日志中打印超长原文。
+     */
+    private String truncate(String text, int max) {
+        if (text == null) {
+            return "";
+        }
+        return text.length() <= max ? text : text.substring(0, max) + "...(truncated)";
     }
 }

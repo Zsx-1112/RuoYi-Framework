@@ -1892,7 +1892,8 @@ CREATE TABLE `ai_edu_order`
     INDEX                  `idx_user_time`(`user_id` ASC, `create_time` ASC) USING BTREE,
     INDEX                  `idx_user_status`(`user_id` ASC, `order_status` ASC, `pay_status` ASC) USING BTREE,
     INDEX                  `idx_order_user_status`(`user_id` ASC, `pay_status` ASC, `order_status` ASC) USING BTREE,
-    INDEX                  `idx_order_user_paid_time`(`user_id` ASC, `paid_time` ASC) USING BTREE
+    INDEX                  `idx_order_user_paid_time`(`user_id` ASC, `paid_time` ASC) USING BTREE,
+    INDEX                  `idx_status_create`(`order_status` ASC, `pay_status` ASC, `create_time` ASC) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 2 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = 'AI会员订单表' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
@@ -2414,6 +2415,38 @@ VALUES (22, 1, '五年级', '语文', '荷花', 10, 2, '[\"选择题\",\"简答�
         '清晨，公园里的荷花在微风中轻轻摇曳，像一位位穿着粉裙的小姑娘。池塘边，孩子们拿着画板认真地描绘着眼前的景色。老师引导大家观察花瓣颜色、叶片形状和水面倒影，并提醒同学们要用具体词语表达自己的感受。',
         '[{\"type\":\"选择题\",\"difficulty\":2,\"content\":\"文中描写的时间是哪个时候？\",\"options\":[\"A. 清晨\",\"B. 中午\",\"C. 傍晚\",\"D. 夜晚\"],\"answer\":\"A\",\"analysis\":\"开头直接写“清晨”。\"},{\"type\":\"简答题\",\"difficulty\":2,\"content\":\"文中把荷花比作什么？请写出来。\",\"options\":[],\"answer\":\"把荷花比作一位位穿着粉裙的小姑娘。\",\"analysis\":\"抓住比喻句作答即可。\"},{\"type\":\"选择题\",\"difficulty\":2,\"content\":\"孩子们在池塘边做什么？\",\"options\":[\"A. 做游戏\",\"B. 描绘景色\",\"C. 捉小鱼\",\"D. 背诵课文\"],\"answer\":\"B\",\"analysis\":\"文中写孩子们拿着画板描绘景色。\"},{\"type\":\"简答题\",\"difficulty\":2,\"content\":\"老师引导大家观察了哪三方面内容？\",\"options\":[],\"answer\":\"花瓣颜色、叶片形状和水面倒影。\",\"analysis\":\"按原文列出三方面即可。\"},{\"type\":\"选择题\",\"difficulty\":2,\"content\":\"“荷花在微风中轻轻摇曳”说明了什么？\",\"options\":[\"A. 荷花开得很少\",\"B. 风很大\",\"C. 荷花姿态柔美\",\"D. 天气很冷\"],\"answer\":\"C\",\"analysis\":\"“轻轻摇曳”表现荷花柔美。\"},{\"type\":\"简答题\",\"difficulty\":2,\"content\":\"老师提醒同学们表达感受时要注意什么？\",\"options\":[],\"answer\":\"要用具体词语表达自己的感受。\",\"analysis\":\"根据最后一句回答。\"},{\"type\":\"选择题\",\"difficulty\":2,\"content\":\"下列哪一项最符合文中公园的景象？\",\"options\":[\"A. 热闹嘈杂\",\"B. 清新优美\",\"C. 阴暗可怕\",\"D. 荒凉冷清\"],\"answer\":\"B\",\"analysis\":\"清晨荷花、微风，画面清新优美。\"},{\"type\":\"简答题\",\"difficulty\":2,\"content\":\"请写出文中一个表示人物认真态度的词语。\",\"options\":[],\"answer\":\"认真。\",\"analysis\":\"“认真地描绘”体现态度。\"},{\"type\":\"选择题\",\"difficulty\":2,\"content\":\"“像一位位穿着粉裙的小姑娘”运用了什么修辞手法？\",\"options\":[\"A. 比喻\",\"B. 夸张\",\"C. 排比\",\"D. 设问\"],\"answer\":\"A\",\"analysis\":\"把荷花比作小姑娘，是比喻。\"},{\"type\":\"简答题\",\"difficulty\":2,\"content\":\"结合材料，说说怎样才能把眼前的景色写具体。\",\"options\":[],\"answer\":\"要认真观察景物特点，如颜色、形状、倒影，并用具体词语写出感受。\",\"analysis\":\"结合观察和用词两方面作答。\"}]',
         'zsx', '2026-05-28 15:52:59', '', NULL);
+
+-- ----------------------------
+-- Table structure for ai_edu_refund_record
+-- ----------------------------
+DROP TABLE IF EXISTS `ai_edu_refund_record`;
+CREATE TABLE `ai_edu_refund_record`
+(
+    `refund_id`         bigint                                                       NOT NULL AUTO_INCREMENT COMMENT '退款ID',
+    `refund_no`         varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL COMMENT '退款单号',
+    `order_id`          bigint                                                       NOT NULL COMMENT '订单ID',
+    `order_no`          varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL COMMENT '订单号',
+    `user_id`           bigint                                                       NOT NULL COMMENT '用户ID',
+    `channel_code`      varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '支付渠道编码',
+    `channel_refund_no` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '渠道退款单号',
+    `refund_amount`     decimal(10, 2) NULL DEFAULT 0.00 COMMENT '退款金额',
+    `refund_status`     varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT 'PROCESSING' COMMENT '退款状态(PROCESSING/SUCCESS/FAILED)',
+    `refund_source`     varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT 'ADMIN' COMMENT '退款来源(ADMIN/CHANNEL)',
+    `reason`            varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '退款原因',
+    `operator`          varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '操作人',
+    `create_by`         varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '创建者',
+    `create_time`       datetime NULL DEFAULT NULL COMMENT '创建时间',
+    `update_by`         varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '更新者',
+    `update_time`       datetime NULL DEFAULT NULL COMMENT '更新时间',
+    PRIMARY KEY (`refund_id`) USING BTREE,
+    UNIQUE INDEX `uk_refund_no`(`refund_no` ASC) USING BTREE,
+    UNIQUE INDEX `uk_refund_order`(`order_no` ASC) USING BTREE,
+    INDEX             `idx_user_time`(`user_id` ASC, `create_time` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = 'AI会员退款流水表' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Records of ai_edu_refund_record
+-- ----------------------------
 
 -- ----------------------------
 -- Table structure for ai_edu_schedule

@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiRefundRecordMapper">
+    <resultMap id="AiRefundRecordResult" type="com.ruoyi.aiedu.domain.AiRefundRecord">
+        <id property="refundId" column="refund_id"/>
+        <result property="refundNo" column="refund_no"/>
+        <result property="orderId" column="order_id"/>
+        <result property="orderNo" column="order_no"/>
+        <result property="userId" column="user_id"/>
+        <result property="channelCode" column="channel_code"/>
+        <result property="channelRefundNo" column="channel_refund_no"/>
+        <result property="refundAmount" column="refund_amount"/>
+        <result property="refundStatus" column="refund_status"/>
+        <result property="refundSource" column="refund_source"/>
+        <result property="reason" column="reason"/>
+        <result property="operator" column="operator"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <insert id="insertRefundRecord" useGeneratedKeys="true" keyProperty="refundId">
+        insert into ai_edu_refund_record (refund_no, order_id, order_no, user_id, channel_code, channel_refund_no,
+                                          refund_amount, refund_status, refund_source, reason, operator,
+                                          create_by, create_time, update_by, update_time)
+        values (#{refundNo}, #{orderId}, #{orderNo}, #{userId}, #{channelCode}, #{channelRefundNo},
+                #{refundAmount}, #{refundStatus}, #{refundSource}, #{reason}, #{operator},
+                #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
+    </insert>
+
+    <select id="selectByOrderNo" resultMap="AiRefundRecordResult">
+        select refund_id,
+               refund_no,
+               order_id,
+               order_no,
+               user_id,
+               channel_code,
+               channel_refund_no,
+               refund_amount,
+               refund_status,
+               refund_source,
+               reason,
+               operator,
+               create_by,
+               create_time,
+               update_by,
+               update_time
+        from ai_edu_refund_record
+        where order_no = #{orderNo}
+        limit 1
+    </select>
+
+    <update id="updateRefundStatus">
+        update ai_edu_refund_record
+        set refund_status     = #{refundStatus},
+            channel_refund_no = coalesce(#{channelRefundNo}, channel_refund_no),
+            update_by         = #{updateBy},
+            update_time       = #{updateTime}
+        where refund_id = #{refundId}
+    </update>
+</mapper>

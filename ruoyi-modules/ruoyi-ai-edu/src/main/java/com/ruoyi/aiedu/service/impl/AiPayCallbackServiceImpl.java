@@ -4,13 +4,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ruoyi.aiedu.config.AiPayProperties;
 import com.ruoyi.aiedu.domain.AiOrder;
 import com.ruoyi.aiedu.domain.AiPaymentRecord;
-import com.ruoyi.aiedu.domain.AiPlan;
+import com.ruoyi.aiedu.domain.AiRefundRecord;
 import com.ruoyi.aiedu.domain.dto.AiPayCallbackDTO;
 import com.ruoyi.aiedu.mapper.AiOrderMapper;
 import com.ruoyi.aiedu.mapper.AiPaymentRecordMapper;
-import com.ruoyi.aiedu.mapper.AiPlanMapper;
+import com.ruoyi.aiedu.mapper.AiRefundRecordMapper;
 import com.ruoyi.aiedu.service.IAiEntitlementService;
 import com.ruoyi.aiedu.service.IAiPayCallbackService;
+import com.ruoyi.aiedu.util.AiPaySignUtils;
 import com.ruoyi.common.core.exception.ServiceException;
 import com.ruoyi.common.core.utils.DateUtils;
 import org.slf4j.Logger;
@@ -24,14 +25,12 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
-import java.util.HexFormat;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
 @Service
@@ -40,7 +39,6 @@ public class AiPayCallbackServiceImpl implements IAiPayCallbackService {
     private static final Logger log = LoggerFactory.getLogger(AiPayCallbackServiceImpl.class);
     private static final String NONCE_KEY = "aiedu:pay:nonce:";
     private static final String SYSTEM_OPERATOR = "system";
-    private static final String HMAC_SHA256_ALGORITHM = "HmacSHA256";
 
     @Autowired
     private AiOrderMapper orderMapper;
@@ -55,7 +53,7 @@ public class AiPayCallbackServiceImpl implements IAiPayCallbackService {
     @Autowired
     private ObjectMapper objectMapper;
     @Autowired
-    private AiPlanMapper aiPlanMapper;
+    private AiRefundRecordMapper refundRecordMapper;
 
     /**
      * 处理支付回调（验签、幂等、订单更新、权益同步）。
@@ -113,9 +111,10 @@ public class AiPayCallbackServiceImpl implements IAiPayCallbackService {
         if (isSuccess) {
             if (!alreadyPaid) {
                 Date now = DateUtils.getNowDate();
-                int durationMonths = resolvePlanDurationMonths(order.getPlanCode());
-                Date effectiveStart = now;
-                Date effectiveEnd = addMonths(now, durationMonths);
+                int durationMonths = entitlementService.resolvePlanDurationMonths(order.getPlanCode());
+                // 同套餐续费从当前到期时间接续；首次开通/升级从当前时间开始
+                Date effectiveStart = entitlementService.resolveEffectiveStartTime(order.getUserId(), order.getPlanCode());
+                Date effectiveEnd = addMonths(effectiveStart, durationMonths);
                 int updated = orderMapper.updatePaySuccessWithChannel(order.getOrderId(),
                         dto.getChannelCode(), dto.getTradeNo(),
                         now, effectiveStart, effectiveEnd, SYSTEM_OPERATOR, now);
@@ -159,24 +158,57 @@ public class AiPayCallbackServiceImpl implements IAiPayCallbackService {
             log.info("订单已退款, 跳过重复回收 orderNo={}", order.getOrderNo());
             return;
         }
+        recordChannelRefund(order, dto);
         entitlementService.onOrderRefunded(order.getUserId(), SYSTEM_OPERATOR);
         log.warn("渠道退款/关单已回收权益 userId={} orderNo={} amount={} channel={} payStatus={}",
                 order.getUserId(), order.getOrderNo(), order.getAmount(), dto.getChannelCode(), dto.getPayStatus());
     }
 
     /**
-     * 根据套餐编码解析有效月数。
+     * 渠道侧发起的退款/关单也要落退款流水，否则后台退款列表与对账看不到这笔钱。
+     *
+     * <p>订单号唯一，若后台已发起过退款流水则复用该行并补登渠道退款单号。</p>
      */
-    private int resolvePlanDurationMonths(String planCode) {
-        AiPlan plan = aiPlanMapper.selectByPlanCode(planCode);
-        if (plan == null || plan.getPriceUnit() == null) {
-            return 1;
+    private void recordChannelRefund(AiOrder order, AiPayCallbackDTO dto) {
+        Date now = DateUtils.getNowDate();
+        try {
+            AiRefundRecord existing = refundRecordMapper.selectByOrderNo(order.getOrderNo());
+            if (existing != null) {
+                if (!AiRefundRecord.STATUS_SUCCESS.equals(existing.getRefundStatus())) {
+                    refundRecordMapper.updateRefundStatus(existing.getRefundId(), AiRefundRecord.STATUS_SUCCESS,
+                            dto.getTradeNo(), SYSTEM_OPERATOR, now);
+                }
+                return;
+            }
+            AiRefundRecord record = new AiRefundRecord();
+            record.setRefundNo(generateRefundNo());
+            record.setOrderId(order.getOrderId());
+            record.setOrderNo(order.getOrderNo());
+            record.setUserId(order.getUserId());
+            record.setChannelCode(dto.getChannelCode());
+            record.setChannelRefundNo(dto.getTradeNo());
+            record.setRefundAmount(order.getAmount());
+            record.setRefundStatus(AiRefundRecord.STATUS_SUCCESS);
+            record.setRefundSource(AiRefundRecord.SOURCE_CHANNEL);
+            record.setReason("渠道退款回调：" + dto.getPayStatus());
+            record.setOperator(SYSTEM_OPERATOR);
+            record.setCreateBy(SYSTEM_OPERATOR);
+            record.setCreateTime(now);
+            record.setUpdateBy(SYSTEM_OPERATOR);
+            record.setUpdateTime(now);
+            refundRecordMapper.insertRefundRecord(record);
+        } catch (DuplicateKeyException ex) {
+            log.info("退款流水已存在，跳过重复写入 orderNo={}", order.getOrderNo());
         }
-        return switch (plan.getPriceUnit().toUpperCase()) {
-            case "YEAR" -> 12;
-            case "QUARTER" -> 3;
-            default -> 1;
-        };
+    }
+
+    /**
+     * 生成退款单号（AIR + 时间戳 + 四位随机段）。
+     */
+    private String generateRefundNo() {
+        return String.format(Locale.ROOT, "AIR%s%04d",
+                DateUtils.parseDateToStr("yyyyMMddHHmmss", DateUtils.getNowDate()),
+                ThreadLocalRandom.current().nextInt(10000));
     }
 
     /**
@@ -212,16 +244,11 @@ public class AiPayCallbackServiceImpl implements IAiPayCallbackService {
         sorted.put("payStatus", dto.getPayStatus());
         sorted.put("payAmount", dto.getPayAmount() == null ? "" : dto.getPayAmount().toPlainString());
         sorted.put("timestamp", dto.getTimestamp());
-        StringBuilder src = new StringBuilder();
-        sorted.forEach((k, v) -> src.append(k).append('=').append(v).append('&'));
         String secret = payProperties.getChannelSecret().get(dto.getChannelCode());
         if (!StringUtils.hasText(secret)) {
             throw new ServiceException("渠道密钥未配置: " + dto.getChannelCode());
         }
-        src.append("key=").append(secret);
-
-        String calc = hmacSha256Hex(src.toString(), secret);
-        if (!calc.equalsIgnoreCase(dto.getSign())) {
+        if (!AiPaySignUtils.verify(sorted, secret, dto.getSign())) {
             throw new ServiceException("签名校验失败");
         }
     }
@@ -260,20 +287,6 @@ public class AiPayCallbackServiceImpl implements IAiPayCallbackService {
                 }
             }
         });
-    }
-
-    /**
-     * HMAC-SHA256 十六进制签名。
-     */
-    private String hmacSha256Hex(String data, String key) {
-        try {
-            Mac mac = Mac.getInstance(HMAC_SHA256_ALGORITHM);
-            SecretKeySpec secretKey = new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), HMAC_SHA256_ALGORITHM);
-            mac.init(secretKey);
-            return HexFormat.of().formatHex(mac.doFinal(data.getBytes(StandardCharsets.UTF_8)));
-        } catch (Exception ex) {
-            throw new IllegalStateException("HMAC-SHA256 不可用", ex);
-        }
     }
 
     /**

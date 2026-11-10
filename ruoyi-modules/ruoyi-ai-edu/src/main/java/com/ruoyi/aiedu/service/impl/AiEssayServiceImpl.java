@@ -3,10 +3,10 @@ package com.ruoyi.aiedu.service.impl;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,6 +14,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 import com.ruoyi.aiedu.constant.AiEduStage;
 import com.ruoyi.aiedu.domain.AiEssayRecord;
+import com.ruoyi.aiedu.domain.AiEssayRubric;
 import com.ruoyi.aiedu.domain.AiQuotaType;
 import com.ruoyi.aiedu.domain.dto.AiEssayCorrectDTO;
 import com.ruoyi.aiedu.domain.dto.AiEssayUpdateDTO;
@@ -35,6 +36,18 @@ import com.ruoyi.common.core.utils.DateUtils;
  */
 @Service
 public class AiEssayServiceImpl implements IAiEssayService {
+    private static final Logger log = LoggerFactory.getLogger(AiEssayServiceImpl.class);
+
+    private static final int MAX_CONTENT_SCORE = 40;
+    private static final int MAX_LANGUAGE_SCORE = 40;
+    private static final int MAX_STRUCTURE_SCORE = 20;
+    private static final int MAX_PROBLEMS = 6;
+
+    /**
+     * 解析失败日志中记录的模型原始返回长度上限。
+     */
+    private static final int RAW_LOG_LIMIT = 500;
+
     @Autowired
     private AiEssayRecordMapper essayRecordMapper;
 
@@ -75,56 +88,28 @@ public class AiEssayServiceImpl implements IAiEssayService {
         AiEduStage stage = AiEduStage.fromGrade(dto.getGrade());
         int sentenceMarks = countMatches(text, "。") + countMatches(text, "？") + countMatches(text, "，");
 
-        int content;
-        int language;
-        int structure;
-        if (stage.isPreschool()) {
-            // 学前段（看图说话/口语表达）：不适用“篇幅+修辞”写作标准，也不惩罚感叹号
-            content = Math.min(40, Math.max(26, Math.round(length / 4.0f)));
-            language = Math.min(40, Math.max(24, 30 + Math.min(10, sentenceMarks)));
-            structure = Math.min(20, Math.max(12, Math.round(length / 12.0f)));
-        } else {
-            content = Math.min(40, Math.max(24, Math.round(length / 11.0f)));
-            language = Math.min(40, Math.max(22, 34 - repeatMei - Math.max(0, exclamation - 2)));
-            structure = Math.min(20, Math.max(12, Math.round(length / 35.0f)));
-        }
-        int total = content + language + structure;
-
         AiEssayResultVO vo = new AiEssayResultVO();
         vo.setName(StringUtils.hasText(dto.getName()) ? trim(dto.getName()) : "未命名学生");
         vo.setGrade(dto.getGrade());
         vo.setType(dto.getType());
-        vo.setTotal(total);
-        vo.setDetail(buildDetail(content, language, structure));
-        vo.setProblems(stage.isPreschool()
-                ? buildPreschoolProblems(length, sentenceMarks)
-                : buildProblems(length, repeatMei, exclamation));
 
-        String teacherRole = stage.isPreschool()
-                ? "你是一名幼儿园语言教师，擅长评价幼儿的口语表达与看图说话"
-                : "你是一名语文作文老师";
-        String context = "年级：" + trim(dto.getGrade())
-                + "；体裁：" + trim(dto.getType())
-                + "；内容：" + text;
-        String fallbackHighlights = stage.isPreschool()
-                ? "小朋友愿意开口表达，能用简单的句子说清楚自己看到的内容。"
-                : "文章叙事顺序清晰，情境描写自然，情感表达真挚。";
-        String fallbackSuggestion = stage.isPreschool()
-                ? "可以再试试用短句或“因为……所以……”把过程说得更完整一些。"
-                : "建议补充细节描写并减少重复词汇，结尾可增加主题升华。";
-        // 合并为一次调用：此前亮点表扬与修改建议各发一次同步请求，两次 120s 上限的
-        // AI 调用会串行占用同一个 Tomcat 工作线程近 4 分钟。
-        vo.setHighlights(fallbackHighlights);
-        vo.setSuggestion(fallbackSuggestion);
-        String advicePrompt = teacherRole + "，请对下面这篇作文给出两句点评："
-                + "第一句是亮点表扬，第二句是总体修改建议，每句不超过40字，严格按以下格式输出：\n"
-                + "HIGHLIGHT: <亮点表扬>\nSUGGESTION: <总体修改建议>";
-        // 降级文案同样按 HIGHLIGHT/SUGGESTION 格式组织，AI 不可用时也能被正确解析
-        String fallbackAdvice = "HIGHLIGHT: " + fallbackHighlights + "\nSUGGESTION: " + fallbackSuggestion;
-        if (aiModelClient.isAvailable()) {
-            String raw = aiModelClient.complete(advicePrompt, context, fallbackAdvice);
-            vo.setHighlights(extractLabelledLine(raw, "HIGHLIGHT", fallbackHighlights));
-            vo.setSuggestion(extractLabelledLine(raw, "SUGGESTION", fallbackSuggestion));
+        // 分项评分、问题定位与点评由一次模型调用整体给出；模型不可用或输出不合法时回落到规则评分。
+        AiEssayRubric rubric = evaluateWithAi(dto, text, stage);
+        if (rubric == null) {
+            applyHeuristicResult(vo, length, repeatMei, exclamation, sentenceMarks, stage);
+            vo.setDegraded(Boolean.TRUE);
+            vo.setDegradedReason(aiModelClient.isAvailable()
+                    ? "AI返回的评分内容不完整或格式不合法，已使用规则算法评分"
+                    : "AI服务当前不可用，本次评分由规则算法生成");
+        } else {
+            vo.setTotal(rubric.getContent() + rubric.getLanguage() + rubric.getStructure());
+            vo.setDetail(buildDetail(rubric.getContent(), rubric.getLanguage(), rubric.getStructure()));
+            vo.setProblems(rubric.getProblems() == null || rubric.getProblems().isEmpty()
+                    ? heuristicProblems(length, repeatMei, exclamation, sentenceMarks, stage)
+                    : rubric.getProblems());
+            vo.setHighlights(rubric.getHighlights());
+            vo.setSuggestion(rubric.getSuggestion());
+            vo.setDegraded(Boolean.FALSE);
         }
 
         Date now = DateUtils.getNowDate();
@@ -134,7 +119,7 @@ public class AiEssayServiceImpl implements IAiEssayService {
         record.setGrade(dto.getGrade());
         record.setEssayType(dto.getType());
         record.setEssayText(text);
-        record.setTotalScore(total);
+        record.setTotalScore(vo.getTotal());
         record.setResultJson(writeJson(vo));
         record.setCreateBy(username);
         record.setCreateTime(now);
@@ -148,30 +133,224 @@ public class AiEssayServiceImpl implements IAiEssayService {
     }
 
     /**
-     * 按 {@code KEY: 内容} 形式提取指定标签的单行文本。
+     * 调用模型对作文做结构化评分（rubric）。
      * <p>
-     * 兼容中英文冒号与整行前缀，标签不区分大小写；解析不出时返回兜底文案，
-     * 保证作文批改结果始终展示可读的点评。
+     * 任何失败（服务不可用、返回为空、JSON 不合法、分项缺失）都返回 null，
+     * 由调用方回落到规则评分并标记降级。
      *
-     * @param raw       AI 返回文本
-     * @param key       标签名
-     * @param fallback  兜底文案
-     * @return 标签对应内容
+     * @param dto   批改参数
+     * @param text  作文正文
+     * @param stage 学段
+     * @return 通过校验的评分草稿；不可用时返回 null
      */
-    private String extractLabelledLine(String raw, String key, String fallback) {
-        if (raw == null || key == null) {
-            return fallback;
+    private AiEssayRubric evaluateWithAi(AiEssayCorrectDTO dto, String text, AiEduStage stage) {
+        if (!aiModelClient.isAvailable()) {
+            return null;
         }
-        Matcher matcher = Pattern
-                .compile("(?im)^\\s*(?:[-*]\\s*)?" + Pattern.quote(key) + "\\s*[:：]\\s*(.+)\\s*$")
-                .matcher(raw);
-        if (matcher.find()) {
-            String value = matcher.group(1).trim();
-            if (StringUtils.hasText(value)) {
-                return value;
+        String raw = aiModelClient.complete(buildRubricSystemPrompt(stage), buildRubricUserPrompt(dto, text, stage), "");
+        String payload = extractJsonPayload(raw);
+        if (!StringUtils.hasText(payload)) {
+            log.warn("作文评分未返回JSON, name={} raw={}", trim(dto.getName()), truncate(raw, RAW_LOG_LIMIT));
+            return null;
+        }
+        AiEssayRubric rubric;
+        try {
+            rubric = objectMapper.readValue(payload, AiEssayRubric.class);
+        } catch (Exception ex) {
+            log.warn("作文评分结果解析失败, name={} err={} raw={}", trim(dto.getName()), ex.getMessage(),
+                    truncate(payload, RAW_LOG_LIMIT));
+            return null;
+        }
+        return normalizeRubric(rubric);
+    }
+
+    /**
+     * 校验并归一化评分草稿：分项分数夹到各自的满分区间，点评为空视为无效。
+     *
+     * @param rubric 模型草稿
+     * @return 归一化后的草稿；关键字段缺失时返回 null
+     */
+    private AiEssayRubric normalizeRubric(AiEssayRubric rubric) {
+        if (rubric == null || rubric.getContent() == null || rubric.getLanguage() == null
+                || rubric.getStructure() == null) {
+            return null;
+        }
+        String highlights = trim(rubric.getHighlights());
+        String suggestion = trim(rubric.getSuggestion());
+        if (!StringUtils.hasText(highlights) || !StringUtils.hasText(suggestion)) {
+            return null;
+        }
+        AiEssayRubric normalized = new AiEssayRubric();
+        normalized.setContent(clamp(rubric.getContent(), 0, MAX_CONTENT_SCORE));
+        normalized.setLanguage(clamp(rubric.getLanguage(), 0, MAX_LANGUAGE_SCORE));
+        normalized.setStructure(clamp(rubric.getStructure(), 0, MAX_STRUCTURE_SCORE));
+        normalized.setHighlights(highlights);
+        normalized.setSuggestion(suggestion);
+        normalized.setProblems(normalizeProblems(rubric.getProblems()));
+        return normalized;
+    }
+
+    /**
+     * 清洗模型给出的问题列表，丢弃缺少问题描述的项。
+     */
+    private List<AiEssayProblemVO> normalizeProblems(List<AiEssayProblemVO> problems) {
+        List<AiEssayProblemVO> result = new ArrayList<>();
+        if (problems == null) {
+            return result;
+        }
+        for (AiEssayProblemVO item : problems) {
+            if (item == null) {
+                continue;
+            }
+            String issue = trim(item.getIssue());
+            if (!StringUtils.hasText(issue)) {
+                continue;
+            }
+            String pos = trim(item.getPos());
+            String type = trim(item.getType());
+            result.add(createProblem(StringUtils.hasText(pos) ? pos : "全文",
+                    StringUtils.hasText(type) ? type : "表达优化",
+                    issue, trim(item.getFix())));
+            if (result.size() >= MAX_PROBLEMS) {
+                break;
             }
         }
-        return fallback;
+        return result;
+    }
+
+    /**
+     * 构建结构化评分的系统提示词。
+     */
+    private String buildRubricSystemPrompt(AiEduStage stage) {
+        String role = stage.isPreschool()
+                ? "你是一名幼儿园语言教师，擅长评价幼儿的口语表达与看图说话"
+                : "你是一名语文作文老师，擅长按评分量表批改学生作文";
+        return role + "。请依据评分量表给作文打分，只返回JSON对象，不要输出Markdown代码块或任何解释。";
+    }
+
+    /**
+     * 构建结构化评分的用户提示词。
+     */
+    private String buildRubricUserPrompt(AiEssayCorrectDTO dto, String text, AiEduStage stage) {
+        StringBuilder prompt = new StringBuilder("返回字段固定为：")
+                .append("content（内容与主题得分，0~").append(MAX_CONTENT_SCORE).append("的整数）、")
+                .append("language（语言表达得分，0~").append(MAX_LANGUAGE_SCORE).append("的整数）、")
+                .append("structure（结构布局得分，0~").append(MAX_STRUCTURE_SCORE).append("的整数）、")
+                .append("highlights（一句亮点表扬，不超过40字）、")
+                .append("suggestion（一句总体修改建议，不超过40字）、")
+                .append("problems（2~4条问题，每项含pos问题位置、type问题类型、issue问题描述、fix修改建议）。")
+                .append("要求：1) 总分=三项之和，须根据实际文本给分，不要一律给满分；")
+                .append("2) 每个问题必须指出具体位置并能落到原文；")
+                .append("3) 只输出JSON。")
+                .append("；字段内容中不要使用英文双引号引用词语，需要引用时请使用中文引号“”，以保证JSON格式合法。");
+        if (stage.isPreschool()) {
+            prompt.append("评分侧重口语表达的完整性、条理与词汇使用，不评价书写、字数与修辞。");
+        }
+        prompt.append("；年级：").append(trim(dto.getGrade()))
+                .append("；体裁：").append(trim(dto.getType()))
+                .append("；作文内容：").append(text);
+        return prompt.toString();
+    }
+
+    /**
+     * 规则评分兜底：按字数、重复词与标点给出分项分数、问题与点评。
+     */
+    private void applyHeuristicResult(AiEssayResultVO vo, int length, int repeatMei, int exclamation,
+                                      int sentenceMarks, AiEduStage stage) {
+        int content;
+        int language;
+        int structure;
+        if (stage.isPreschool()) {
+            // 学前段（看图说话/口语表达）：不适用“篇幅+修辞”写作标准，也不惩罚感叹号
+            content = Math.min(MAX_CONTENT_SCORE, Math.max(26, Math.round(length / 4.0f)));
+            language = Math.min(MAX_LANGUAGE_SCORE, Math.max(24, 30 + Math.min(10, sentenceMarks)));
+            structure = Math.min(MAX_STRUCTURE_SCORE, Math.max(12, Math.round(length / 12.0f)));
+        } else {
+            content = Math.min(MAX_CONTENT_SCORE, Math.max(24, Math.round(length / 11.0f)));
+            language = Math.min(MAX_LANGUAGE_SCORE,
+                    Math.max(22, 34 - repeatMei - Math.max(0, exclamation - 2)));
+            structure = Math.min(MAX_STRUCTURE_SCORE, Math.max(12, Math.round(length / 35.0f)));
+        }
+        vo.setTotal(content + language + structure);
+        vo.setDetail(buildDetail(content, language, structure));
+        vo.setProblems(heuristicProblems(length, repeatMei, exclamation, sentenceMarks, stage));
+        vo.setHighlights(stage.isPreschool()
+                ? "小朋友愿意开口表达，能用简单的句子说清楚自己看到的内容。"
+                : "文章叙事顺序清晰，情境描写自然，情感表达真挚。");
+        vo.setSuggestion(stage.isPreschool()
+                ? "可以再试试用短句或“因为……所以……”把过程说得更完整一些。"
+                : "建议补充细节描写并减少重复词汇，结尾可增加主题升华。");
+    }
+
+    /**
+     * 规则发现写作问题（按学段切换规则）。
+     */
+    private List<AiEssayProblemVO> heuristicProblems(int length, int repeatMei, int exclamation, int sentenceMarks,
+                                                     AiEduStage stage) {
+        return stage.isPreschool()
+                ? buildPreschoolProblems(length, sentenceMarks)
+                : buildProblems(length, repeatMei, exclamation);
+    }
+
+    /**
+     * 从模型返回文本中提取首个完整的 JSON 对象（兼容 Markdown 代码块与前后说明文字）。
+     */
+    private String extractJsonPayload(String raw) {
+        if (!StringUtils.hasText(raw)) {
+            return "";
+        }
+        String text = raw.trim();
+        int start = text.indexOf('{');
+        if (start < 0) {
+            return "";
+        }
+        int depth = 0;
+        boolean inString = false;
+        boolean escaped = false;
+        for (int i = start; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (inString) {
+                if (escaped) {
+                    escaped = false;
+                } else if (c == '\\') {
+                    escaped = true;
+                } else if (c == '"') {
+                    inString = false;
+                }
+                continue;
+            }
+            if (c == '"') {
+                inString = true;
+            } else if (c == '{') {
+                depth++;
+            } else if (c == '}') {
+                depth--;
+                if (depth == 0) {
+                    return text.substring(start, i + 1);
+                }
+            }
+        }
+        return "";
+    }
+
+    /**
+     * 把分数夹到指定区间。
+     */
+    private int clamp(Integer value, int min, int max) {
+        if (value == null) {
+            return min;
+        }
+        return Math.max(min, Math.min(max, value));
+    }
+
+    /**
+     * 截断文本，避免解析失败日志中打印超长原文。
+     */
+    private String truncate(String text, int max) {
+        if (text == null) {
+            return "";
+        }
+        return text.length() <= max ? text : text.substring(0, max) + "...(truncated)";
     }
 
     /**

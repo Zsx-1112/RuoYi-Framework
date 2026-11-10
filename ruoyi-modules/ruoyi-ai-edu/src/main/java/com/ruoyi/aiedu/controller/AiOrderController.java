@@ -21,6 +21,9 @@ import com.ruoyi.aiedu.domain.dto.AiOrderCreateDTO;
 import com.ruoyi.aiedu.domain.vo.AiOrderVO;
 import com.ruoyi.aiedu.limiter.AiRateLimiter;
 import com.ruoyi.aiedu.service.IAiOrderService;
+import com.ruoyi.aiedu.service.IAiPayService;
+
+import jakarta.servlet.http.HttpServletRequest;
 import com.ruoyi.common.core.exception.ServiceException;
 import com.ruoyi.common.core.web.controller.BaseController;
 import com.ruoyi.common.core.web.domain.AjaxResult;
@@ -39,6 +42,9 @@ public class AiOrderController extends BaseController {
 
     @Autowired
     private AiPayProperties aiPayProperties;
+
+    @Autowired
+    private IAiPayService aiPayService;
 
     @Value("${spring.profiles.active:prod}")
     private String activeProfile;
@@ -61,6 +67,40 @@ public class AiOrderController extends BaseController {
     public AjaxResult myList() {
         List<AiOrderVO> list = aiOrderService.myList(SecurityUtils.getUserId());
         return success(list);
+    }
+
+    /**
+     * 可用支付渠道列表。
+     *
+     * @return 渠道选项
+     */
+    @GetMapping("/channels")
+    public AjaxResult channels() {
+        return success(aiPayService.listChannels());
+    }
+
+    /**
+     * 统一下单：返回前端唤起支付所需参数。
+     *
+     * @param orderNo     订单号
+     * @param channelCode 支付渠道（可空，空则自动选择）
+     * @param request     请求对象（用于取客户端 IP）
+     * @return 支付参数
+     */
+    @Log(title = "订单管理", businessType = BusinessType.OTHER)
+    @PostMapping("/pay")
+    public AjaxResult pay(@RequestParam String orderNo,
+                          @RequestParam(required = false) String channelCode,
+                          HttpServletRequest request) {
+        aiRateLimiter.enter("ai:order:pay");
+        return success(aiPayService.unifiedOrder(SecurityUtils.getUserId(), orderNo, channelCode,
+                request == null ? null : request.getRemoteAddr()));
+    }
+
+    @Log(title = "订单管理", businessType = BusinessType.UPDATE)
+    @PostMapping("/cancel/{orderNo}")
+    public AjaxResult cancel(@PathVariable String orderNo) {
+        return success(aiOrderService.cancel(SecurityUtils.getUserId(), SecurityUtils.getUsername(), orderNo));
     }
 
     @Log(title = "订单管理", businessType = BusinessType.OTHER)

@@ -368,7 +368,8 @@ proxy_pass   http://localhost:8089/;       # 第 28 行，原为 192.168.40.235:
 | 教务排课 | `AiSemesterController`、`AiScheduleController`、`AiLessonController`、`AiClassSessionController` | 学期、课表、课程、上课场次 |
 | 班级考勤 | `AiClassController`、`AiAttendanceController` | 班级成员、签到、请假 |
 | 作业批改 | `AiAssignmentController`、`AiEssayController`、`AiFeedbackController`、`AiTemplateController` | 作业发布、提交、批改与模板 |
-| AI 能力 | `AiQuestionController` | AI 出题；`aiedu.ai.enabled=false` 时自动降级 |
+| AI 能力 | `AiQuestionController`、`AiLessonController`、`AiEssayController` | 出题/备课/作文的结构化生成与评分；模型不可用或输出不合法时回落到内置模板并标记 `degraded` |
+| 结果导出 | `AiLessonController`、`AiQuestionController`、`AiEssayController` | 服务端生成 `.doc`/`.txt`（`GET /export/{recordId}`），权益校验与文件生成在同一次请求内完成 |
 | 家校沟通 | `AiParentMessageController`、`AiNotificationController`、`AiTeacherNotifyController` | 家长消息（同班关系校验 + 限频）、通知发布/我的通知/已读回执、教师订阅推送 |
 | 预警与看板 | `AiWarningRuleController`、`AiWarningRecordController`、`AiDashboardController` | 预警规则、预警记录、经营看板 |
 | 管理端 | `AiAdminOrderController`、`AiHistoryController` | 订单管理、历史记录 |
@@ -516,8 +517,20 @@ Nacos 中 `ruoyi-file-dev.yml` 配置 `path: D:/ruoyi/uploadPath`，
 
 ### 12. AI 与支付功能默认关闭
 
-- `aiedu.ai.enabled` 默认 `false`。必须在 Nacos 中配好 `aiedu.ai.apiKey` 后再开启，否则接口返回降级文案。模板见 `ruoyi-modules/ruoyi-ai-edu/src/main/resources/nacos-sample.yml`。
-- `aiedu.pay.callback-ip-whitelist` **未配置时会拒绝全部支付回调请求**。支持单 IP 与 IPv4 网段（如 `10.0.0.0/8`）。
+- `aiedu.ai.enabled` 默认 `false`。必须在 Nacos 中配好 `aiedu.ai.apiKey` 后再开启，否则接口返回降级结果：备课与作文的响应里 `degraded=true`，前端据此提示「模板兜底 / 规则评分」，不会把兜底文案当成模型产出。模板见 `ruoyi-modules/ruoyi-ai-edu/src/main/resources/nacos-sample.yml`。
+- `aiedu.pay.callback-ip-whitelist` **未配置时会拒绝全部支付回调请求**。支持单 IP 与 IPv4 网段（如 `10.0.0.0/8`）。仅当 `server.forward-headers-strategy=native` 时才采信 `X-Forwarded-For` / `X-Real-IP`，否则只用 TCP 层地址，避免伪造头绕过白名单。
+- 支付回调地址 `/ai-edu/pay/callback` 必须加入网关 `security.ignore.whites`，否则网关会先做鉴权导致渠道回调全部 401。
+
+### 12.1 交易闭环行为
+
+| 环节 | 行为 |
+|:---|:---|
+| 订单状态机 | `CREATED/UNPAID` → 支付成功 `PAID/PAID` → 退款 `REFUNDED/REFUNDED`；用户取消 `CANCELLED/CLOSED`；超时关单 `CLOSED/CLOSED`。所有关闭 UPDATE 都带 `pay_status = 'UNPAID'` 守卫，钱已到账时以渠道回调为准 |
+| 超时关单 | `AiOrderCloseTask` 每 5 分钟扫描一次（`aiedu.order.close-cron`），关闭创建超过 `aiedu.pay.order-timeout-minutes`（默认 30）仍未支付的订单；多实例用 Redis 锁互斥 |
+| 支付渠道 | `IAiPayChannel` 适配层：内置 MOCK 与通用 HTTP 渠道（`aiedu.pay.channels.<code>`）。`POST /ai-edu/order/pay` 返回 `payMode`（MOCK / REDIRECT / QRCODE / PREPAY）+ 唤起参数 |
+| 续费叠加 | 同套餐续费 `effective_start = 原到期时间`，`effective_end = 原到期 + 周期`；首次开通或切换套餐从当前时间开始 |
+| 退款 | 仅 `PAID` 订单可退；先落 `ai_edu_refund_record`（PROCESSING）→ 调渠道 → 成功后订单置 REFUNDED 并按仍在生效的订单重算权益；渠道失败流水置 FAILED、订单保持已支付 |
+| 配置校验 | 生产环境（`prod`/`production`/`master`）开启 Mock 支付、缺少渠道密钥或回调白名单时**直接启动失败** |
 
 ### 13. `bin/` 缺少两个服务的启动脚本
 

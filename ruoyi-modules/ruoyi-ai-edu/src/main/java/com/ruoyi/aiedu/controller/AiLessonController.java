@@ -18,7 +18,9 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
@@ -26,7 +28,9 @@ import com.ruoyi.aiedu.domain.dto.AiLessonGenerateDTO;
 import com.ruoyi.aiedu.domain.dto.AiLessonUpdateDTO;
 import com.ruoyi.aiedu.domain.vo.AiLessonGenerateVO;
 import com.ruoyi.aiedu.limiter.AiRateLimiter;
+import com.ruoyi.aiedu.service.IAiExportService;
 import com.ruoyi.aiedu.service.IAiLessonService;
+import com.ruoyi.aiedu.util.AiExportUtils;
 import com.ruoyi.common.core.web.controller.BaseController;
 import com.ruoyi.common.core.web.domain.AjaxResult;
 import com.ruoyi.common.security.utils.SecurityUtils;
@@ -43,6 +47,9 @@ public class AiLessonController extends BaseController {
 
     @Autowired
     private IAiLessonService lessonService;
+
+    @Autowired
+    private IAiExportService exportService;
 
     @Autowired
     private ObjectMapper objectMapper;
@@ -128,6 +135,19 @@ public class AiLessonController extends BaseController {
     @GetMapping("/detail/{recordId}")
     public AjaxResult detail(@PathVariable Long recordId) {
         return success(lessonService.detail(SecurityUtils.getUserId(), recordId));
+    }
+
+    /**
+     * 服务端导出教案。
+     *
+     * @param recordId 教案记录ID
+     * @param format   文件格式：doc（默认，Word 可直接打开）或 txt
+     * @return 下载响应
+     */
+    @GetMapping("/export/{recordId}")
+    public ResponseEntity<byte[]> export(@PathVariable Long recordId,
+                                         @RequestParam(defaultValue = "doc") String format) {
+        return AiExportUtils.respond(exportService.exportLesson(SecurityUtils.getUserId(), recordId, format));
     }
 
     @PostMapping("/updateResult")

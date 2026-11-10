@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -19,7 +20,9 @@ import com.ruoyi.aiedu.domain.dto.AiQuestionUpdateDTO;
 import com.ruoyi.aiedu.domain.vo.AiQuestionItemVO;
 import com.ruoyi.aiedu.limiter.AiRateLimiter;
 import com.ruoyi.aiedu.service.IAiEntitlementService;
+import com.ruoyi.aiedu.service.IAiExportService;
 import com.ruoyi.aiedu.service.IAiQuestionService;
+import com.ruoyi.aiedu.util.AiExportUtils;
 import com.ruoyi.common.core.web.controller.BaseController;
 import com.ruoyi.common.core.web.domain.AjaxResult;
 import com.ruoyi.common.security.utils.SecurityUtils;
@@ -37,6 +40,9 @@ public class AiQuestionController extends BaseController {
 
     @Autowired
     private IAiEntitlementService aiEntitlementService;
+
+    @Autowired
+    private IAiExportService exportService;
 
     @Autowired
     private AiRateLimiter aiRateLimiter;
@@ -89,5 +95,21 @@ public class AiQuestionController extends BaseController {
     public AjaxResult checkExport() {
         aiEntitlementService.checkExportRight(SecurityUtils.getUserId(), "EXPORT_QUESTION");
         return success(Boolean.TRUE);
+    }
+
+    /**
+     * 服务端导出题目（权益校验与文件生成在同一次请求内完成，避免只校验不生成被绕过）。
+     *
+     * @param recordId 出题记录ID
+     * @param template 模板：teacher（默认，含答案与解析）/ student（仅题干与选项）
+     * @param format   文件格式：doc（默认）或 txt
+     * @return 下载响应
+     */
+    @GetMapping("/export/{recordId}")
+    public ResponseEntity<byte[]> export(@PathVariable Long recordId,
+                                         @RequestParam(defaultValue = "teacher") String template,
+                                         @RequestParam(defaultValue = "doc") String format) {
+        return AiExportUtils.respond(
+                exportService.exportQuestion(SecurityUtils.getUserId(), recordId, template, format));
     }
 }

@@ -267,10 +267,73 @@ public class AiEntitlementServiceImpl implements IAiEntitlementService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void onOrderPaid(Long userId, String operator) {
+        syncQuotasFromCurrentPlan(userId, operator);
+    }
+
+    /**
+     * 订单退款/关闭后的处理：按仍生效的订单重算权益。
+     *
+     * <p>调用方需先更新订单状态，再调用本方法；此时被退款订单已不在
+     * {@code selectLatestActivePaidOrderByUserId} 的结果中，若用户还有其它生效订单，
+     * 额度会按其套餐重算；一个都没有时才回到免费版额度。</p>
+     *
+     * @param userId   用户ID
+     * @param operator 操作人
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void onOrderRefunded(Long userId, String operator) {
+        syncQuotasFromCurrentPlan(userId, operator);
+    }
+
+    /**
+     * 计算购买指定套餐的生效开始时间。
+     *
+     * @param userId   用户ID
+     * @param planCode 套餐编码
+     * @return 生效开始时间
+     */
+    @Override
+    public Date resolveEffectiveStartTime(Long userId, String planCode) {
+        AiOrder active = resolveActiveOrder(userId);
+        if (active != null && active.getEffectiveEndTime() != null && planCode != null
+                && planCode.equalsIgnoreCase(active.getPlanCode())) {
+            // 同套餐续费：从当前到期时间接续，避免提前续费丢失剩余天数
+            return active.getEffectiveEndTime();
+        }
+        return DateUtils.getNowDate();
+    }
+
+    /**
+     * 解析套餐的计费周期月数。
+     *
+     * @param planCode 套餐编码
+     * @return 月数
+     */
+    @Override
+    public int resolvePlanDurationMonths(String planCode) {
+        AiPlan plan = planCode == null ? null : aiPlanMapper.selectByPlanCode(planCode);
+        if (plan == null || plan.getPriceUnit() == null) {
+            return 1;
+        }
+        return switch (plan.getPriceUnit().toUpperCase(Locale.ROOT)) {
+            case "YEAR" -> 12;
+            case "QUARTER" -> 3;
+            default -> 1;
+        };
+    }
+
+    /**
+     * 按当前生效套餐同步三类额度快照。
+     *
+     * <p>支付与退款共用：先失效请求内缓存，再按最新的生效订单解析套餐。
+     * 退款时订单状态已被调用方更新，因此这里取到的是「剩余仍生效的套餐」。</p>
+     */
+    private void syncQuotasFromCurrentPlan(Long userId, String operator) {
         RequestCache cache = cache();
-        // 订单刚支付成功，丢弃该用户本请求内的套餐解析缓存后再取最新套餐
+        // 丢弃该用户本请求内的套餐解析缓存，重新按最新订单解析
         cache.currentPlanByUser.remove(userId);
-        List<AiPlanRight> rights = resolveRights(resolveCurrentPlanEntity(userId).getPlanId(), cache);
+        List<AiPlanRight> rights = resolveRights(resolveCurrentPlanEntity(userId, cache).getPlanId(), cache);
         aiQuotaService.syncQuotaSnapshot(userId, AiQuotaType.QUESTION,
                 parseIntegerRight(rights, quotaRightCode(AiQuotaType.QUESTION), defaultQuota(AiQuotaType.QUESTION)),
                 operator);
@@ -280,21 +343,6 @@ public class AiEntitlementServiceImpl implements IAiEntitlementService {
         aiQuotaService.syncQuotaSnapshot(userId, AiQuotaType.ESSAY,
                 parseIntegerRight(rights, quotaRightCode(AiQuotaType.ESSAY), defaultQuota(AiQuotaType.ESSAY)),
                 operator);
-    }
-
-    /**
-     * 订单退款后的处理：同步各额度快照恢复为免费套餐默认配额。
-     *
-     * @param userId   用户ID
-     * @param operator 操作人
-     */
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void onOrderRefunded(Long userId, String operator) {
-        cache().currentPlanByUser.remove(userId);
-        aiQuotaService.syncQuotaSnapshot(userId, AiQuotaType.QUESTION, defaultQuota(AiQuotaType.QUESTION), operator);
-        aiQuotaService.syncQuotaSnapshot(userId, AiQuotaType.LESSON, defaultQuota(AiQuotaType.LESSON), operator);
-        aiQuotaService.syncQuotaSnapshot(userId, AiQuotaType.ESSAY, defaultQuota(AiQuotaType.ESSAY), operator);
     }
 
     /**

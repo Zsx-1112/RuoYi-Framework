@@ -17,6 +17,14 @@ public class AiEssayResultVO {
     private List<AiEssayProblemVO> problems;
     private String highlights;
     private String suggestion;
+    /**
+     * 是否为降级结果：true 表示评分为规则启发式兜底，并非模型真实评分。
+     */
+    private Boolean degraded;
+    /**
+     * 降级原因（仅 degraded=true 时有值）。
+     */
+    private String degradedReason;
 
     public Long getRecordId() {
         return recordId;
@@ -88,5 +96,21 @@ public class AiEssayResultVO {
 
     public void setSuggestion(String suggestion) {
         this.suggestion = suggestion;
+    }
+
+    public Boolean getDegraded() {
+        return degraded;
+    }
+
+    public void setDegraded(Boolean degraded) {
+        this.degraded = degraded;
+    }
+
+    public String getDegradedReason() {
+        return degradedReason;
+    }
+
+    public void setDegradedReason(String degradedReason) {
+        this.degradedReason = degradedReason;
     }
 }

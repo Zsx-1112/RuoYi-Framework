@@ -28,4 +28,26 @@ public interface AiQuestionBankMapper {
      * @return 题库条目，不存在或不属于该用户时返回 null
      */
     AiQuestionBank selectByBankIdAndUserId(@Param("bankId") Long bankId, @Param("userId") Long userId);
+
+    /**
+     * 查询某条出题记录已入库的全部题目，用于「保存到题库」的幂等判断。
+     *
+     * @param recordId 出题记录ID
+     * @param userId   用户ID
+     * @return 已入库的题库条目
+     */
+    List<AiQuestionBank> selectByRecordIdAndUserId(@Param("recordId") Long recordId, @Param("userId") Long userId);
+
+    /**
+     * 按题库主键覆盖题目 JSON。
+     * <p>
+     * 重复保存时更新而不是删除重建，保证已引用该题目的作业来源不失效。
+     *
+     * @param bankId       题库条目ID
+     * @param userId       用户ID（同时作为归属校验）
+     * @param questionJson 最新题目 JSON
+     * @return 影响行数，0 表示条目不存在或不属于该用户
+     */
+    int updateQuestionJsonByBankId(@Param("bankId") Long bankId, @Param("userId") Long userId,
+                                   @Param("questionJson") String questionJson);
 }

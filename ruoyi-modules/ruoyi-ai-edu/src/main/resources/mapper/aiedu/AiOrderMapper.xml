@@ -14,6 +14,7 @@
         <result property="orderStatus" column="order_status"/>
         <result property="payStatus" column="pay_status"/>
         <result property="payChannel" column="pay_channel"/>
+        <result property="channelTradeNo" column="channel_trade_no"/>
         <result property="sourceScene" column="source_scene"/>
         <result property="returnPath" column="return_path"/>
         <result property="snapshotJson" column="snapshot_json"/>
@@ -26,27 +27,33 @@
         <result property="updateTime" column="update_time"/>
     </resultMap>
 
+    <!-- 统一列清单：新增列只改这里，避免某条查询漏列导致字段静默为 null -->
+    <sql id="orderColumns">
+        order_id,
+        order_no,
+        user_id,
+        plan_id,
+        plan_code,
+        plan_name,
+        amount,
+        order_status,
+        pay_status,
+        pay_channel,
+        channel_trade_no,
+        source_scene,
+        return_path,
+        snapshot_json,
+        paid_time,
+        effective_start_time,
+        effective_end_time,
+        create_by,
+        create_time,
+        update_by,
+        update_time
+    </sql>
+
     <select id="selectLatestActivePaidOrderByUserId" resultMap="AiOrderResult">
-        select order_id,
-               order_no,
-               user_id,
-               plan_id,
-               plan_code,
-               plan_name,
-               amount,
-               order_status,
-               pay_status,
-               pay_channel,
-               source_scene,
-               return_path,
-               snapshot_json,
-               paid_time,
-               effective_start_time,
-               effective_end_time,
-               create_by,
-               create_time,
-               update_by,
-               update_time
+        select <include refid="orderColumns"/>
         from ai_edu_order
         where user_id = #{userId}
           and pay_status = 'PAID'
@@ -66,94 +73,24 @@
     </insert>
 
     <select id="selectByOrderNoAndUserId" resultMap="AiOrderResult">
-        select order_id,
-               order_no,
-               user_id,
-               plan_id,
-               plan_code,
-               plan_name,
-               amount,
-               order_status,
-               pay_status,
-               pay_channel,
-               source_scene,
-               return_path,
-               snapshot_json,
-               paid_time,
-               effective_start_time,
-               effective_end_time,
-               create_by,
-               create_time,
-               update_by,
-               update_time
+        select <include refid="orderColumns"/>
         from ai_edu_order
         where order_no = #{orderNo}
           and user_id = #{userId} limit 1
     </select>
 
     <select id="selectByOrderNo" resultMap="AiOrderResult">
-        select order_id,
-               order_no,
-               user_id,
-               plan_id,
-               plan_code,
-               plan_name,
-               amount,
-               order_status,
-               pay_status,
-               pay_channel,
-               source_scene,
-               return_path,
-               snapshot_json,
-               paid_time,
-               effective_start_time,
-               effective_end_time,
-               create_by,
-               create_time,
-               update_by,
-               update_time
+        select <include refid="orderColumns"/>
         from ai_edu_order
         where order_no = #{orderNo} limit 1
     </select>
 
     <select id="selectByUserId" resultMap="AiOrderResult">
-        select order_id,
-               order_no,
-               user_id,
-               plan_id,
-               plan_code,
-               plan_name,
-               amount,
-               order_status,
-               pay_status,
-               pay_channel,
-               source_scene,
-               return_path,
-               snapshot_json,
-               paid_time,
-               effective_start_time,
-               effective_end_time,
-               create_by,
-               create_time,
-               update_by,
-               update_time
+        select <include refid="orderColumns"/>
         from ai_edu_order
         where user_id = #{userId}
         order by create_time desc, order_id desc
     </select>
-
-    <update id="updatePaySuccess">
-        update ai_edu_order
-        set order_status         = 'PAID',
-            pay_status           = 'PAID',
-            paid_time            = #{paidTime},
-            effective_start_time = #{effectiveStartTime},
-            effective_end_time   = #{effectiveEndTime},
-            update_by            = #{updateBy},
-            update_time          = #{updateTime}
-        where order_id = #{orderId}
-          and pay_status &lt;&gt; 'PAID'
-    </update>
 
     <update id="updatePaySuccessWithChannel">
         update ai_edu_order
@@ -171,11 +108,7 @@
     </update>
 
     <select id="selectAllOrders" parameterType="com.ruoyi.aiedu.domain.AiOrder" resultMap="AiOrderResult">
-        select order_id, order_no, user_id, plan_id, plan_code, plan_name, amount,
-        order_status, pay_status, pay_channel, channel_trade_no,
-        source_scene, return_path, snapshot_json,
-        paid_time, effective_start_time, effective_end_time,
-        create_by, create_time, update_by, update_time
+        select <include refid="orderColumns"/>
         from ai_edu_order
         <where>
             <if test="orderNo != null and orderNo != ''">
@@ -210,4 +143,39 @@
         where order_id = #{orderId}
           and order_status != 'REFUNDED'
     </update>
+
+    <!--
+      关闭未支付订单：同时用于「用户取消」和「超时关单」，目标状态由入参决定。
+      pay_status = 'UNPAID' 守卫保证已收款订单永远不会被关闭；
+      影响 0 行说明订单已支付或已被并发关闭。
+    -->
+    <update id="closeUnpaidOrder">
+        update ai_edu_order
+        set order_status = #{orderStatus},
+            pay_status   = 'CLOSED',
+            update_by    = #{updateBy},
+            update_time  = #{updateTime}
+        where order_id = #{orderId}
+          and order_status = 'CREATED'
+          and pay_status = 'UNPAID'
+    </update>
+
+    <update id="updatePayChannel">
+        update ai_edu_order
+        set pay_channel = #{payChannel},
+            update_by   = #{updateBy},
+            update_time = #{updateTime}
+        where order_id = #{orderId}
+          and pay_status = 'UNPAID'
+    </update>
+
+    <select id="selectExpiredUnpaidOrders" resultMap="AiOrderResult">
+        select <include refid="orderColumns"/>
+        from ai_edu_order
+        where order_status = 'CREATED'
+          and pay_status = 'UNPAID'
+          and create_time &lt;= #{deadline}
+        order by create_time asc, order_id asc
+        limit #{limit}
+    </select>
 </mapper>

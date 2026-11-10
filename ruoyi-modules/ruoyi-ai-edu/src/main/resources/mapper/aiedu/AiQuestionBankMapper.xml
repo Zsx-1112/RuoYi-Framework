@@ -57,6 +57,27 @@
         limit 1
     </select>
 
+    <select id="selectByRecordIdAndUserId" resultMap="AiQuestionBankResult">
+        select bank_id,
+               user_id,
+               question_record_id,
+               question_index,
+               question_json,
+               create_by,
+               create_time
+        from ai_edu_question_bank
+        where question_record_id = #{recordId}
+          and user_id = #{userId}
+        order by question_index asc, bank_id asc
+    </select>
+
+    <update id="updateQuestionJsonByBankId">
+        update ai_edu_question_bank
+        set question_json = #{questionJson}
+        where bank_id = #{bankId}
+          and user_id = #{userId}
+    </update>
+
     <delete id="deleteByBankIdAndUserId">
         delete
         from ai_edu_question_bank

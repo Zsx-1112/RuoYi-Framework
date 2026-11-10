@@ -143,6 +143,9 @@ public class AiQuestionServiceImpl implements IAiQuestionService {
 
     /**
      * 重新生成指定索引的题目。
+     * <p>
+     * 重新生成会真实调用模型，因此与首次出题一样校验并消耗一次出题额度；
+     * 入库与扣额度放在同一事务内，避免出现「已扣额度但题目未更新」。
      *
      * @param userId   用户ID
      * @param username 用户名
@@ -159,6 +162,7 @@ public class AiQuestionServiceImpl implements IAiQuestionService {
         if (dto.getQuestionIndex() < 0 || dto.getQuestionIndex() >= items.size()) {
             throw new ServiceException("题目序号超出范围");
         }
+        checkQuestionQuota(userId);
         List<String> types = readTypes(record.getTypesJson());
         String type = items.get(dto.getQuestionIndex()).getType();
         if (!StringUtils.hasText(type)) {
@@ -170,18 +174,25 @@ public class AiQuestionServiceImpl implements IAiQuestionService {
                 record.getSubject(), source, record.getDifficulty());
         items.set(dto.getQuestionIndex(), next);
 
-        questionRecordMapper.updateAiQuestionRecordResult(record.getRecordId(), userId, writeJson(items), username,
-                DateUtils.getNowDate());
+        String resultJson = writeJson(items);
+        transactionTemplate.executeWithoutResult(status -> {
+            questionRecordMapper.updateAiQuestionRecordResult(record.getRecordId(), userId, resultJson, username,
+                    DateUtils.getNowDate());
+            consumeQuestionQuota(userId, username);
+        });
         return next;
     }
 
     /**
-     * 保存出题结果到题库。
+     * 保存出题结果到题库（幂等）。
+     * <p>
+     * 以「出题记录 + 题号」为唯一标识：已入库的题目更新题目内容，未入库的才新增。
+     * 此前每次调用都整份重新插入，重复点击会让题库成倍膨胀，且已引用该题目的作业来源会失效。
      *
      * @param userId   用户ID
      * @param username 用户名
      * @param dto      保存参数
-     * @return 保存结果（保存数量、题库总量）
+     * @return 保存结果（新增数量、更新数量、题库总量）
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -194,25 +205,52 @@ public class AiQuestionServiceImpl implements IAiQuestionService {
         if (questions.isEmpty()) {
             throw new ServiceException("当前记录暂无可保存题目");
         }
+        Map<Integer, AiQuestionBank> existing = indexByQuestionIndex(
+                questionBankMapper.selectByRecordIdAndUserId(record.getRecordId(), userId));
         Date now = DateUtils.getNowDate();
-        List<AiQuestionBank> list = new ArrayList<>();
+        List<AiQuestionBank> pendingInsert = new ArrayList<>();
         for (int i = 0; i < questions.size(); i++) {
+            int questionIndex = i + 1;
+            String questionJson = writeJson(questions.get(i));
+            AiQuestionBank saved = existing.get(questionIndex);
+            if (saved != null) {
+                questionBankMapper.updateQuestionJsonByBankId(saved.getBankId(), userId, questionJson);
+                continue;
+            }
             AiQuestionBank bank = new AiQuestionBank();
             bank.setUserId(userId);
             bank.setQuestionRecordId(record.getRecordId());
-            bank.setQuestionIndex(i + 1);
-            bank.setQuestionJson(writeJson(questions.get(i)));
+            bank.setQuestionIndex(questionIndex);
+            bank.setQuestionJson(questionJson);
             bank.setCreateBy(username);
             bank.setCreateTime(now);
-            list.add(bank);
+            pendingInsert.add(bank);
         }
-        int savedCount = questionBankMapper.insertBatch(list);
+        int updatedCount = questions.size() - pendingInsert.size();
+        int savedCount = pendingInsert.isEmpty() ? 0 : questionBankMapper.insertBatch(pendingInsert);
         int bankCount = questionBankMapper.countByUserId(userId);
 
-        Map<String, Object> result = new HashMap<>(4);
+        Map<String, Object> result = new HashMap<>(6);
         result.put("savedCount", savedCount);
+        result.put("updatedCount", updatedCount);
         result.put("bankCount", bankCount);
         return result;
+    }
+
+    /**
+     * 按题号索引已入库的题库条目；同题号存在历史重复数据时以最早的一条为准。
+     */
+    private Map<Integer, AiQuestionBank> indexByQuestionIndex(List<AiQuestionBank> bankList) {
+        Map<Integer, AiQuestionBank> indexed = new HashMap<>(16);
+        if (bankList == null) {
+            return indexed;
+        }
+        for (AiQuestionBank bank : bankList) {
+            if (bank.getQuestionIndex() != null && !indexed.containsKey(bank.getQuestionIndex())) {
+                indexed.put(bank.getQuestionIndex(), bank);
+            }
+        }
+        return indexed;
     }
 
     /**

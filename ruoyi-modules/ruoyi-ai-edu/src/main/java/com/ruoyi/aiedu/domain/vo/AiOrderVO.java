@@ -15,10 +15,14 @@ public class AiOrderVO {
     private BigDecimal amount;
     private String orderStatus;
     private String payStatus;
+    private String payChannel;
+    private String channelTradeNo;
     private String sourceScene;
     private String returnPath;
     private Date paidTime;
+    private Date effectiveStartTime;
     private Date effectiveEndTime;
+    private Date createTime;
 
     public String getOrderNo() {
         return orderNo;
@@ -66,6 +70,38 @@ public class AiOrderVO {
 
     public void setPayStatus(String payStatus) {
         this.payStatus = payStatus;
+    }
+
+    public String getPayChannel() {
+        return payChannel;
+    }
+
+    public void setPayChannel(String payChannel) {
+        this.payChannel = payChannel;
+    }
+
+    public String getChannelTradeNo() {
+        return channelTradeNo;
+    }
+
+    public void setChannelTradeNo(String channelTradeNo) {
+        this.channelTradeNo = channelTradeNo;
+    }
+
+    public Date getEffectiveStartTime() {
+        return effectiveStartTime;
+    }
+
+    public void setEffectiveStartTime(Date effectiveStartTime) {
+        this.effectiveStartTime = effectiveStartTime;
+    }
+
+    public Date getCreateTime() {
+        return createTime;
+    }
+
+    public void setCreateTime(Date createTime) {
+        this.createTime = createTime;
     }
 
     public String getSourceScene() {
