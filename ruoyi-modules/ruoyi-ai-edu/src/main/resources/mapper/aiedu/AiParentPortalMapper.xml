@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.aiedu.mapper.AiParentPortalMapper">
+
+    <!-- 知识点：日期统一格式化成字符串，前端三端都不用再处理时区 -->
+    <select id="selectChildLessons" resultType="java.util.Map">
+        select cm.class_id                  as classId,
+               c.class_name                 as className,
+               coalesce(cm.total_lessons, 0)  as totalLessons,
+               coalesce(cm.used_lessons, 0)   as usedLessons,
+               coalesce(cm.remain_lessons, 0) as remainLessons
+        from ai_edu_class_member cm
+                 join ai_edu_class c on c.class_id = cm.class_id
+        where cm.student_user_id = #{studentUserId}
+          and cm.status = 1
+        order by c.class_id
+    </select>
+
+    <select id="selectSessionsBetween" resultType="java.util.Map">
+        select cs.session_id                                   as sessionId,
+               cs.class_id                                     as classId,
+               c.class_name                                    as className,
+               date_format(cs.session_date, '%Y-%m-%d')        as sessionDate,
+               cs.start_time                                   as startTime,
+               cs.end_time                                     as endTime,
+               cs.location                                     as location,
+               cs.topic                                        as topic,
+               cs.status                                       as status,
+               (select a.status
+                from ai_edu_attendance a
+                where a.session_id = cs.session_id
+                  and a.student_user_id = #{studentUserId}
+                limit 1)                                       as attendanceStatus
+        from ai_edu_class_session cs
+                 join ai_edu_class c on c.class_id = cs.class_id
+        where cs.class_id in (select cm.class_id
+                              from ai_edu_class_member cm
+                              where cm.student_user_id = #{studentUserId}
+                                and cm.status = 1)
+          and cs.session_date &gt;= #{beginDate}
+          and cs.session_date &lt;= #{endDate}
+          and cs.status &lt;&gt; 'CANCELLED'
+        order by cs.session_date, cs.start_time
+    </select>
+
+    <select id="selectRecentAttendance" resultType="java.util.Map">
+        select a.attendance_id                                 as attendanceId,
+               a.class_id                                      as classId,
+               c.class_name                                    as className,
+               date_format(cs.session_date, '%Y-%m-%d')        as sessionDate,
+               cs.start_time                                   as startTime,
+               a.status                                        as status,
+               date_format(a.checkin_time, '%Y-%m-%d %H:%i')   as checkinTime
+        from ai_edu_attendance a
+                 join ai_edu_class_session cs on cs.session_id = a.session_id
+                 left join ai_edu_class c on c.class_id = a.class_id
+        where a.student_user_id = #{studentUserId}
+        order by cs.session_date desc, cs.start_time desc
+        limit #{limit}
+    </select>
+
+    <select id="selectAttendanceSummary" resultType="java.util.Map">
+        select a.status as status, count(1) as cnt
+        from ai_edu_attendance a
+        where a.student_user_id = #{studentUserId}
+        group by a.status
+    </select>
+</mapper>

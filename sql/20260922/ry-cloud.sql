@@ -1950,6 +1950,10 @@ CREATE TABLE `ai_edu_parent_student`
     `parent_user_id`  bigint NOT NULL COMMENT '家长用户ID',
     `student_user_id` bigint NOT NULL COMMENT '学生用户ID',
     `relation`        varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '关系(父亲/母亲/其他)',
+    `status`          tinyint NOT NULL DEFAULT 1 COMMENT '绑定状态：0待确认 1已生效 2已拒绝',
+    `apply_user_id`   bigint NULL COMMENT '发起申请人（家长自行申请时为其本人）',
+    `confirm_by`      varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '确认/拒绝人账号',
+    `confirm_time`    datetime NULL DEFAULT NULL COMMENT '确认/拒绝时间',
     `create_by`       varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '创建者',
     `create_time`     datetime NULL DEFAULT NULL,
     `update_by`       varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '更新者',
@@ -1957,14 +1961,15 @@ CREATE TABLE `ai_edu_parent_student`
     PRIMARY KEY (`id`) USING BTREE,
     UNIQUE INDEX `uk_parent_student`(`parent_user_id` ASC, `student_user_id` ASC) USING BTREE,
     INDEX             `idx_parent`(`parent_user_id` ASC) USING BTREE,
-    INDEX             `idx_student`(`student_user_id` ASC) USING BTREE
+    INDEX             `idx_student`(`student_user_id` ASC) USING BTREE,
+    INDEX             `idx_status`(`status` ASC) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 3 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '家长学生关联表' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
 -- Records of ai_edu_parent_student
 -- ----------------------------
 INSERT INTO `ai_edu_parent_student`
-VALUES (2, 1001, 100, '外公', NULL, NULL, NULL, NULL);
+VALUES (2, 1001, 100, '外公', 1, 1001, 'admin', '2025-09-01 00:00:00', NULL, NULL, NULL, NULL);
 
 -- ----------------------------
 -- Table structure for ai_edu_payment_record
@@ -4062,6 +4067,9 @@ VALUES (2276, '班级管理', 2200, 10, 'classroom', 'ai-edu/classroom/index', N
 INSERT INTO `sys_menu`
 VALUES (2277, '课时调整', 2250, 6, '', NULL, '', '', 1, 0, 'F', '0', '0',
         'aiedu:lesson:adjust', '#', 'admin', '2026-11-10 10:00:00', '', NULL, '班级课时充值/扣减');
+INSERT INTO `sys_menu`
+VALUES (2278, '家长中心', 2200, 11, 'parent', 'ai-edu/parent/index', '', '', 1, 0, 'C', '0', '0', 'aiedu:parent:portal', 'peoples',
+        'admin', '2026-11-11 10:00:00', '', NULL, '家长绑定申请与孩子学习概览');
 
 -- ----------------------------
 -- Table structure for sys_notice
@@ -4736,6 +4744,8 @@ VALUES (1, 2275);
 INSERT INTO `sys_role_menu`
 VALUES (1, 2277);
 INSERT INTO `sys_role_menu`
+VALUES (1, 2278);
+INSERT INTO `sys_role_menu`
 VALUES (2, 1);
 INSERT INTO `sys_role_menu`
 VALUES (2, 2);
@@ -5013,6 +5023,8 @@ INSERT INTO `sys_role_menu`
 VALUES (2, 2275);
 INSERT INTO `sys_role_menu`
 VALUES (2, 2277);
+INSERT INTO `sys_role_menu`
+VALUES (2, 2278);
 
 -- ----------------------------
 -- Table structure for sys_user

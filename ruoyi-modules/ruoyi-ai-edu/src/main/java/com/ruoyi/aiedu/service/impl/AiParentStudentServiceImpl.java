@@ -1,14 +1,17 @@
 package com.ruoyi.aiedu.service.impl;
 
+import java.util.Date;
 import java.util.List;
 import java.util.Objects;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import com.ruoyi.aiedu.domain.AiClass;
 import com.ruoyi.aiedu.domain.AiClassMember;
 import com.ruoyi.aiedu.domain.AiParentStudent;
+import com.ruoyi.aiedu.domain.ParentBindStatus;
 import com.ruoyi.aiedu.exception.AiEduErrorCode;
 import com.ruoyi.aiedu.mapper.AiClassMapper;
 import com.ruoyi.aiedu.mapper.AiClassMemberMapper;
@@ -58,11 +61,99 @@ public class AiParentStudentServiceImpl implements IAiParentStudentService {
         return parentStudentMapper.selectParentIdsByStudent(studentUserId);
     }
 
+    @Override
+    public List<AiParentStudent> selectMyChildren() {
+        return parentStudentMapper.selectActiveChildren(requireCurrentUserId());
+    }
+
+    @Override
+    public List<AiParentStudent> selectMyPending() {
+        return parentStudentMapper.selectPendingForStudent(requireCurrentUserId());
+    }
+
+    @Override
+    public List<AiParentStudent> selectClassPending() {
+        return parentStudentMapper.selectPendingByTeacher(requireCurrentUserId());
+    }
+
+    /**
+     * 家长提交绑定申请。
+     * <p>设计要点：</p>
+     * <ul>
+     *   <li>申请人若本身是在班学生，直接拒绝，避免学生之间互相绑定后读取他人数据；</li>
+     *   <li>学生必须存在且已加入至少一个班级，否则家长申请后也没有任何可看数据；</li>
+     *   <li>曾经被拒绝的申请复用原行重置为待确认，避免唯一键冲突。</li>
+     * </ul>
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int apply(Long parentUserId, String studentPhone, String relation) {
+        if (parentUserId == null) {
+            throw new ServiceException(AiEduErrorCode.UNAUTHORIZED.getMessage());
+        }
+        if (!StringUtils.hasText(studentPhone)) {
+            throw new ServiceException("请填写学生手机号");
+        }
+        List<AiClassMember> ownMemberships = classMemberMapper.selectActiveByStudentUserId(parentUserId);
+        if (ownMemberships != null && !ownMemberships.isEmpty()) {
+            throw new ServiceException("学生账号不能发起家长绑定");
+        }
+        Long studentUserId = parentStudentMapper.selectUserIdByPhone(studentPhone.trim());
+        if (studentUserId == null || Objects.equals(studentUserId, parentUserId)) {
+            throw new ServiceException(AiEduErrorCode.PARENT_STUDENT_NOT_FOUND.getMessage());
+        }
+        List<AiClassMember> memberships = classMemberMapper.selectActiveByStudentUserId(studentUserId);
+        if (memberships == null || memberships.isEmpty()) {
+            throw new ServiceException("该学生尚未加入任何班级");
+        }
+
+        AiParentStudent existing = parentStudentMapper.selectAnyByParentAndStudent(parentUserId, studentUserId);
+        String operator = String.valueOf(parentUserId);
+        if (existing != null) {
+            Integer status = existing.getStatus();
+            if (Objects.equals(ParentBindStatus.ACTIVE.getCode(), status)) {
+                throw new ServiceException(AiEduErrorCode.PARENT_STUDENT_EXISTS.getMessage());
+            }
+            if (Objects.equals(ParentBindStatus.PENDING.getCode(), status)) {
+                throw new ServiceException(AiEduErrorCode.PARENT_BIND_PENDING.getMessage());
+            }
+            return parentStudentMapper.updateStatus(existing.getId(), ParentBindStatus.PENDING.getCode(),
+                    parentUserId, null, null, operator);
+        }
+
+        AiParentStudent record = new AiParentStudent();
+        record.setParentUserId(parentUserId);
+        record.setStudentUserId(studentUserId);
+        record.setRelation(normalizeRelation(relation));
+        record.setStatus(ParentBindStatus.PENDING.getCode());
+        record.setApplyUserId(parentUserId);
+        record.setCreateBy(operator);
+        record.setCreateTime(new Date());
+        return parentStudentMapper.insertParentStudent(record);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int confirm(Long userId, String username, Long id) {
+        AiParentStudent relation = requirePendingRelation(userId, id);
+        return parentStudentMapper.updateStatus(relation.getId(), ParentBindStatus.ACTIVE.getCode(),
+                relation.getApplyUserId(), username, new Date(), username);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int reject(Long userId, String username, Long id) {
+        AiParentStudent relation = requirePendingRelation(userId, id);
+        return parentStudentMapper.updateStatus(relation.getId(), ParentBindStatus.REJECTED.getCode(),
+                relation.getApplyUserId(), username, new Date(), username);
+    }
+
     /**
      * 绑定家长与学生。
      * <p>
-     * 仅管理员或学生所在班级的教师可绑定，且学生必须是该班级在班成员。
+     * 仅管理员或学生所在班级的教师可代绑，且学生必须是该班级在班成员。
      * 禁止家长自行绑定任意学生，避免越权读取他人课时/反馈。
+     * 教师代绑视为已确认，直接生效；若已存在待确认申请则直接激活该申请。
      * </p>
      */
     @Override
@@ -93,13 +184,23 @@ public class AiParentStudentServiceImpl implements IAiParentStudentService {
                 || parentStudentMapper.countSysUser(record.getStudentUserId()) == 0) {
             throw new ServiceException("家长或学生用户不存在");
         }
-        AiParentStudent existing = parentStudentMapper.selectByParentAndStudent(
+        String username = SecurityUtils.getUsername();
+        AiParentStudent existing = parentStudentMapper.selectAnyByParentAndStudent(
                 record.getParentUserId(), record.getStudentUserId());
         if (existing != null) {
-            throw new ServiceException(AiEduErrorCode.PARENT_STUDENT_EXISTS.getMessage());
+            if (Objects.equals(ParentBindStatus.ACTIVE.getCode(), existing.getStatus())) {
+                throw new ServiceException(AiEduErrorCode.PARENT_STUDENT_EXISTS.getMessage());
+            }
+            return parentStudentMapper.updateStatus(existing.getId(), ParentBindStatus.ACTIVE.getCode(),
+                    currentUserId, username, new Date(), username);
         }
+        record.setRelation(normalizeRelation(record.getRelation()));
+        record.setStatus(ParentBindStatus.ACTIVE.getCode());
+        record.setApplyUserId(currentUserId);
+        record.setConfirmBy(username);
+        record.setConfirmTime(new Date());
         record.setCreateBy(String.valueOf(currentUserId));
-        record.setCreateTime(new java.util.Date());
+        record.setCreateTime(new Date());
         return parentStudentMapper.insertParentStudent(record);
     }
 
@@ -112,7 +213,7 @@ public class AiParentStudentServiceImpl implements IAiParentStudentService {
         Long currentUserId = requireCurrentUserId();
         AiParentStudent relation = parentStudentMapper.selectById(id);
         if (relation == null) {
-            throw new ServiceException(AiEduErrorCode.PARENT_NOT_FOUND.getMessage());
+            throw new ServiceException(AiEduErrorCode.PARENT_BIND_NOT_FOUND.getMessage());
         }
         boolean allowed = isAdmin(currentUserId)
                 || Objects.equals(currentUserId, relation.getParentUserId())
@@ -121,6 +222,29 @@ public class AiParentStudentServiceImpl implements IAiParentStudentService {
             throw new ServiceException(AiEduErrorCode.PARENT_NOT_FOUND.getMessage());
         }
         return parentStudentMapper.deleteParentStudent(id);
+    }
+
+    /**
+     * 读取待确认的申请并校验操作权限：学生本人、学生所在班级教师或管理员。
+     */
+    private AiParentStudent requirePendingRelation(Long userId, Long id) {
+        if (userId == null) {
+            throw new ServiceException(AiEduErrorCode.UNAUTHORIZED.getMessage());
+        }
+        AiParentStudent relation = parentStudentMapper.selectById(id);
+        if (relation == null) {
+            throw new ServiceException(AiEduErrorCode.PARENT_BIND_NOT_FOUND.getMessage());
+        }
+        if (!Objects.equals(ParentBindStatus.PENDING.getCode(), relation.getStatus())) {
+            throw new ServiceException(AiEduErrorCode.PARENT_BIND_NOT_PENDING.getMessage());
+        }
+        boolean allowed = isAdmin(userId)
+                || Objects.equals(userId, relation.getStudentUserId())
+                || isTeacherOfStudentClass(userId, relation.getStudentUserId());
+        if (!allowed) {
+            throw new ServiceException(AiEduErrorCode.PARENT_BIND_DENIED.getMessage());
+        }
+        return relation;
     }
 
     /**
@@ -141,6 +265,14 @@ public class AiParentStudentServiceImpl implements IAiParentStudentService {
             }
         }
         return false;
+    }
+
+    private String normalizeRelation(String relation) {
+        if (!StringUtils.hasText(relation)) {
+            return "家长";
+        }
+        String trimmed = relation.trim();
+        return trimmed.length() > 16 ? trimmed.substring(0, 16) : trimmed;
     }
 
     private Long requireCurrentUserId() {
@@ -168,14 +300,8 @@ public class AiParentStudentServiceImpl implements IAiParentStudentService {
         if (parentStudentMapper.selectByParentAndStudent(currentUserId, studentUserId) != null) {
             return;
         }
-        List<AiClassMember> memberships = classMemberMapper.selectActiveByStudentUserId(studentUserId);
-        if (memberships != null) {
-            for (AiClassMember membership : memberships) {
-                AiClass clazz = classMapper.selectByClassId(membership.getClassId());
-                if (clazz != null && currentUserId.equals(clazz.getTeacherUserId())) {
-                    return;
-                }
-            }
+        if (isTeacherOfStudentClass(currentUserId, studentUserId)) {
+            return;
         }
         throw new ServiceException(AiEduErrorCode.PARENT_NOT_FOUND.getMessage());
     }

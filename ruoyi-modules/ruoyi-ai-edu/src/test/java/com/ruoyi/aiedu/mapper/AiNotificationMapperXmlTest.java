@@ -47,6 +47,27 @@ class AiNotificationMapperXmlTest {
         assertThat(sql).contains("insert ignore into ai_edu_notification_read");
     }
 
+    /**
+     * 家长可见性必须限定「已生效」绑定，否则待确认/已拒绝的申请也能读到班级通知。
+     */
+    @Test
+    void parentVisibilityRequiresActiveRelation() throws Exception {
+        String xml;
+        try (InputStream input = getClass().getResourceAsStream("/mapper/aiedu/AiNotificationMapper.xml")) {
+            assertThat(input).isNotNull();
+            xml = new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        int index = 0;
+        int occurrences = 0;
+        while ((index = xml.indexOf("join ai_edu_parent_student ps", index)) >= 0) {
+            occurrences++;
+            String tail = xml.substring(index, Math.min(xml.length(), index + 200));
+            assertThat(tail).as("第 " + occurrences + " 处家长 join").contains("ps.status = 1");
+            index += 10;
+        }
+        assertThat(occurrences).isEqualTo(5);
+    }
+
     private String statement(String tag, String id) throws Exception {
         try (InputStream input = getClass().getResourceAsStream("/mapper/aiedu/AiNotificationMapper.xml")) {
             assertThat(input).isNotNull();

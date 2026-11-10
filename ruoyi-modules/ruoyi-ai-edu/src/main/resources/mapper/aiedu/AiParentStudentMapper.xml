@@ -8,10 +8,18 @@
         <result property="parentUserId" column="parent_user_id"/>
         <result property="studentUserId" column="student_user_id"/>
         <result property="relation" column="relation"/>
+        <result property="status" column="status"/>
+        <result property="applyUserId" column="apply_user_id"/>
+        <result property="confirmBy" column="confirm_by"/>
+        <result property="confirmTime" column="confirm_time"/>
         <result property="createBy" column="create_by"/>
         <result property="createTime" column="create_time"/>
         <result property="updateBy" column="update_by"/>
         <result property="updateTime" column="update_time"/>
+        <result property="studentName" column="student_name"/>
+        <result property="studentPhone" column="student_phone"/>
+        <result property="parentName" column="parent_name"/>
+        <result property="classNames" column="class_names"/>
     </resultMap>
 
     <sql id="selectVo">
@@ -19,6 +27,10 @@
                parent_user_id,
                student_user_id,
                relation,
+               status,
+               apply_user_id,
+               confirm_by,
+               confirm_time,
                create_by,
                create_time,
                update_by,
@@ -33,18 +45,29 @@
 
     <select id="selectByParentAndStudent" resultMap="AiParentStudentResult">
         <include refid="selectVo"/>
-        where parent_user_id = #{parentUserId} and student_user_id = #{studentUserId}
+        where parent_user_id = #{parentUserId}
+          and student_user_id = #{studentUserId}
+          and status = 1
+        limit 1
+    </select>
+
+    <select id="selectAnyByParentAndStudent" resultMap="AiParentStudentResult">
+        <include refid="selectVo"/>
+        where parent_user_id = #{parentUserId}
+          and student_user_id = #{studentUserId}
         limit 1
     </select>
 
     <select id="selectByParent" resultMap="AiParentStudentResult">
         <include refid="selectVo"/>
         where parent_user_id = #{parentUserId}
+          and status = 1
     </select>
 
     <select id="selectByStudent" resultMap="AiParentStudentResult">
         <include refid="selectVo"/>
         where student_user_id = #{studentUserId}
+          and status = 1
     </select>
 
     <select id="selectByClassId" resultMap="AiParentStudentResult">
@@ -52,14 +75,24 @@
                ps.parent_user_id,
                ps.student_user_id,
                ps.relation,
+               ps.status,
+               ps.apply_user_id,
+               ps.confirm_by,
+               ps.confirm_time,
                ps.create_by,
                ps.create_time,
                ps.update_by,
-               ps.update_time
+               ps.update_time,
+               su.nick_name as student_name,
+               su.phonenumber as student_phone,
+               pu.nick_name as parent_name
         from ai_edu_parent_student ps
                  inner join ai_edu_class_member cm on ps.student_user_id = cm.student_user_id
+                 left join sys_user su on su.user_id = ps.student_user_id
+                 left join sys_user pu on pu.user_id = ps.parent_user_id
         where cm.class_id = #{classId}
           and cm.status = 1
+          and ps.status = 1
         order by ps.create_time desc
     </select>
 
@@ -67,14 +100,109 @@
         select parent_user_id
         from ai_edu_parent_student
         where student_user_id = #{studentUserId}
+          and status = 1
+    </select>
+
+    <select id="selectActiveChildren" resultMap="AiParentStudentResult">
+        select ps.id,
+               ps.parent_user_id,
+               ps.student_user_id,
+               ps.relation,
+               ps.status,
+               ps.apply_user_id,
+               ps.confirm_by,
+               ps.confirm_time,
+               ps.create_by,
+               ps.create_time,
+               ps.update_by,
+               ps.update_time,
+               su.nick_name as student_name,
+               su.phonenumber as student_phone,
+               (select group_concat(c.class_name order by c.class_id separator ',')
+                from ai_edu_class_member cm
+                         join ai_edu_class c on c.class_id = cm.class_id
+                where cm.student_user_id = ps.student_user_id
+                  and cm.status = 1) as class_names
+        from ai_edu_parent_student ps
+                 join sys_user su on su.user_id = ps.student_user_id
+        where ps.parent_user_id = #{parentUserId}
+          and ps.status = 1
+        order by ps.create_time desc
+    </select>
+
+    <select id="selectPendingForStudent" resultMap="AiParentStudentResult">
+        select ps.id,
+               ps.parent_user_id,
+               ps.student_user_id,
+               ps.relation,
+               ps.status,
+               ps.apply_user_id,
+               ps.confirm_by,
+               ps.confirm_time,
+               ps.create_by,
+               ps.create_time,
+               ps.update_by,
+               ps.update_time,
+               pu.nick_name as parent_name,
+               su.nick_name as student_name,
+               (select group_concat(c.class_name order by c.class_id separator ',')
+                from ai_edu_class_member cm
+                         join ai_edu_class c on c.class_id = cm.class_id
+                where cm.student_user_id = ps.student_user_id
+                  and cm.status = 1) as class_names
+        from ai_edu_parent_student ps
+                 left join sys_user pu on pu.user_id = ps.parent_user_id
+                 left join sys_user su on su.user_id = ps.student_user_id
+        where ps.student_user_id = #{studentUserId}
+          and ps.status = 0
+        order by ps.create_time desc
+    </select>
+
+    <select id="selectPendingByTeacher" resultMap="AiParentStudentResult">
+        select distinct ps.id,
+                        ps.parent_user_id,
+                        ps.student_user_id,
+                        ps.relation,
+                        ps.status,
+                        ps.apply_user_id,
+                        ps.confirm_by,
+                        ps.confirm_time,
+                        ps.create_by,
+                        ps.create_time,
+                        ps.update_by,
+                        ps.update_time,
+                        pu.nick_name as parent_name,
+                        su.nick_name as student_name,
+                        c.class_name as class_names
+        from ai_edu_parent_student ps
+                 join ai_edu_class_member cm on cm.student_user_id = ps.student_user_id and cm.status = 1
+                 join ai_edu_class c on c.class_id = cm.class_id
+                 left join sys_user pu on pu.user_id = ps.parent_user_id
+                 left join sys_user su on su.user_id = ps.student_user_id
+        where c.teacher_user_id = #{teacherUserId}
+          and ps.status = 0
+        order by ps.create_time desc
     </select>
 
     <insert id="insertParentStudent" useGeneratedKeys="true" keyProperty="id">
-        insert into ai_edu_parent_student (parent_user_id, student_user_id, relation,
+        insert into ai_edu_parent_student (parent_user_id, student_user_id, relation, status, apply_user_id,
+                                           confirm_by, confirm_time,
                                            create_by, create_time, update_by, update_time)
-        values (#{parentUserId}, #{studentUserId}, #{relation},
+        values (#{parentUserId}, #{studentUserId}, #{relation}, #{status}, #{applyUserId},
+                #{confirmBy}, #{confirmTime},
                 #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
     </insert>
+
+    <update id="updateStatus">
+        update ai_edu_parent_student
+        set status      = #{status},
+            apply_user_id = #{applyUserId},
+            confirm_by  = #{confirmBy},
+            confirm_time = #{confirmTime},
+            update_by   = #{updateBy},
+            update_time = now()
+        where id = #{id}
+    </update>
 
     <delete id="deleteParentStudent">
         delete
@@ -90,6 +218,15 @@
           and status = '0'
     </select>
 
+    <select id="selectUserIdByPhone" resultType="long">
+        select user_id
+        from sys_user
+        where phonenumber = #{phone}
+          and del_flag = '0'
+          and status = '0'
+        limit 1
+    </select>
+
     <select id="countByParentAndClass" resultType="int">
         select count(1)
         from ai_edu_parent_student ps
@@ -97,5 +234,6 @@
         where ps.parent_user_id = #{parentUserId}
           and cm.class_id = #{classId}
           and cm.status = 1
+          and ps.status = 1
     </select>
 </mapper>

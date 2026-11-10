@@ -71,6 +71,7 @@
 - **作业与批改**：作业发布、提交、批改反馈、优秀作业模板；过截止时间自动关闭、打回重做、未交名单
 - **AI 辅助**：AI 出题、作业预审、课程与教案辅助生成（未配置 API Key 时自动降级）
 - **家校沟通**：家长消息、通知公告（学生/家长我的通知、未读数与已读回执、教师查看已读人数）、教师订阅推送、学生成长档案
+- **家长端**：家长手机号发起绑定申请 → 学生本人/班主任确认生效；家长中心聚合孩子课时、近期课表、考勤与待办作业；未确认申请不授予任何数据权限
 - **预警与看板**：出勤/续费/成绩等预警规则，定时扫描生成预警并推送教师，支持已读/处理/误报；经营与教学看板统计
 
 ### 流程审批
@@ -236,7 +237,8 @@ docker compose up -d ruoyi-elasticsearch
 | 3 | `sql/ry_aiedu_security_fix_20261009.sql` | **必需** | AI 教育安全修复：补齐课时消耗唯一约束、订正排课状态空值。幂等可重复执行 |
 | 4 | `sql/ry_aiedu_phase01_20261110.sql` | **必需** | AI 教育阶段 0+1：收回普通角色后台权限、新增课时调整流水表与 `aiedu:lesson:adjust` 权限、兜底消课唯一约束。幂等可重复执行 |
 | 5 | `sql/ry_aiedu_notification_20261110.sql` | **必需**（已初始化环境） | 通知闭环：新增 `ai_edu_notification_read` 已读表。全量脚本已包含该表，仅升级旧库时需要。幂等可重复执行 |
-| 6 | `sql/quartz.sql` | 可选 | 仅当启用 Quartz JDBC 任务存储时需要，默认使用内存存储，**不需要** |
+| 6 | `sql/ry_aiedu_parent_portal_20261111.sql` | **必需**（已初始化环境） | 家长端闭环：`ai_edu_parent_student` 增加绑定状态/申请人/确认信息，新增「家长中心」菜单。历史绑定自动置为已生效。幂等可重复执行 |
+| 7 | `sql/quartz.sql` | 可选 | 仅当启用 Quartz JDBC 任务存储时需要，默认使用内存存储，**不需要** |
 
 再执行到 **`ry-config`** 库：
 
@@ -360,7 +362,7 @@ proxy_pass   http://localhost:8089/;       # 第 28 行，原为 192.168.40.235:
 
 | 业务域 | 主要接口/控制器 | 说明 |
 |:---|:---|:---|
-| 会员与家长 | `AiMemberController`、`AiParentStudentController` | 会员档案、家长与学生绑定 |
+| 会员与家长 | `AiMemberController`、`AiParentStudentController`、`AiParentPortalController` | 会员档案、家长绑定申请/确认/解绑、家长中心（孩子课时/课表/考勤/作业概览） |
 | 套餐与订单 | `AiAdminPlanController`、`AiOrderController`、`AiPayCallbackController` | 课时套餐、下单、支付回调、退款 |
 | 课时消耗 | `AiConsumptionController`、`AiAdminQuotaController` | 课时扣减与额度调整，唯一索引兜底并发重复扣费 |
 | 教务排课 | `AiSemesterController`、`AiScheduleController`、`AiLessonController`、`AiClassSessionController` | 学期、课表、课程、上课场次 |

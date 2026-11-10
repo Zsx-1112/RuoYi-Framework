@@ -60,7 +60,12 @@ public enum AiEduErrorCode {
     FEEDBACK_NOT_FOUND(12004, "反馈不存在"),
     FEEDBACK_ACCESS_DENIED(12005, "无权操作该反馈"),
     PARENT_STUDENT_EXISTS(12006, "家长学生关联已存在"),
-    PARENT_NOT_FOUND(12007, "家长未关联该学生");
+    PARENT_NOT_FOUND(12007, "家长未关联该学生"),
+    PARENT_BIND_NOT_FOUND(12008, "绑定申请不存在"),
+    PARENT_BIND_NOT_PENDING(12009, "该申请已处理，请刷新后重试"),
+    PARENT_BIND_PENDING(12010, "申请已提交，请等待学生或老师确认"),
+    PARENT_BIND_DENIED(12011, "无权处理该绑定申请"),
+    PARENT_STUDENT_NOT_FOUND(12012, "未找到该学生账号，请核对手机号");
 
     private final int code;
     private final String message;

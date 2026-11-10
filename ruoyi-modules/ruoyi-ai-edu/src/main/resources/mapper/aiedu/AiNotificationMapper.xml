@@ -56,7 +56,7 @@
                    and cm.status = 1)
                    + (select count(distinct ps.parent_user_id)
                       from ai_edu_class_member cm
-                               join ai_edu_parent_student ps on ps.student_user_id = cm.student_user_id
+                               join ai_edu_parent_student ps on ps.student_user_id = cm.student_user_id and ps.status = 1
                       where cm.class_id = n.class_id
                         and cm.status = 1))                        as receiver_count
         from ai_edu_notification n
@@ -74,7 +74,7 @@
         and status = 1)
         or n.class_id in (select cm.class_id
         from ai_edu_class_member cm
-        join ai_edu_parent_student ps on ps.student_user_id = cm.student_user_id
+        join ai_edu_parent_student ps on ps.student_user_id = cm.student_user_id and ps.status = 1
         where ps.parent_user_id = #{userId}
         and cm.status = 1)
         )
@@ -111,7 +111,7 @@
                     or (n.status = 'PUBLISHED' and n.class_id in (
                         select cm.class_id
                         from ai_edu_class_member cm
-                        join ai_edu_parent_student ps on ps.student_user_id = cm.student_user_id
+                        join ai_edu_parent_student ps on ps.student_user_id = cm.student_user_id and ps.status = 1
                         where ps.parent_user_id = #{scopeUserId} and cm.status = 1))
                 )
             </if>
@@ -130,7 +130,7 @@
             or (n.status = 'PUBLISHED' and n.class_id in (
                 select cm.class_id
                 from ai_edu_class_member cm
-                join ai_edu_parent_student ps on ps.student_user_id = cm.student_user_id
+                join ai_edu_parent_student ps on ps.student_user_id = cm.student_user_id and ps.status = 1
                 where ps.parent_user_id = #{userId} and cm.status = 1))
           )
     </select>
@@ -146,7 +146,7 @@
                                   where student_user_id = #{scopeUserId} and status = 1)
                 or n.class_id in (select cm.class_id
                                   from ai_edu_class_member cm
-                                  join ai_edu_parent_student ps on ps.student_user_id = cm.student_user_id
+                                  join ai_edu_parent_student ps on ps.student_user_id = cm.student_user_id and ps.status = 1
                                   where ps.parent_user_id = #{scopeUserId} and cm.status = 1)
             )
         </if>

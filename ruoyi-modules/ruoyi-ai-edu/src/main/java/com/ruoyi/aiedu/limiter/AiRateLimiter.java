@@ -42,7 +42,9 @@ public class AiRateLimiter {
             rule("ai:teacher:warning:scan", 1),
             // 家校沟通
             rule("ai:message:send", 5),
-            rule("ai:teacher:notification:publish", 2)
+            rule("ai:teacher:notification:publish", 2),
+            // 家长绑定申请（按手机号找人，防止被用来批量探测）
+            rule("ai:parent:bind:apply", 1)
     );
 
     @PostConstruct
